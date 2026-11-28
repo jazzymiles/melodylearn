@@ -1,0 +1,2 @@
+#include? "Pods/Target Support Files/Pods-MelodyLearn/Pods-MelodyLearn.debug.xcconfig"
+#include "ephemeral/Flutter-Generated.xcconfig"
