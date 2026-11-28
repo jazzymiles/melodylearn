@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:math' as math;
-import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import '../models/piece.dart';
 import '../app/l10n.dart';
 import 'score_timeline.dart';
+import 'mxl_archive.dart';
 
 class MxlParser {
   static Piece parse(Uint8List bytes, String fallbackName) {
@@ -360,13 +360,11 @@ class MxlParser {
     // feeding their binary bytes to the XML parser.
     final isZip = bytes.length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4b;
     if (!isZip) return _decodeXml(bytes);
-    final archive = ZipDecoder().decodeBytes(bytes);
-    final container = archive.findFile('META-INF/container.xml');
+    final entries = readMxlArchive(bytes);
+    final container = entries['META-INF/container.xml'];
     String? scorePath;
     if (container != null) {
-      final containerXml = XmlDocument.parse(
-        _decodeXml(container.content as List<int>),
-      );
+      final containerXml = XmlDocument.parse(_decodeXml(container.readBytes()));
       final roots = containerXml.findAllElements('rootfile').toList();
       final root =
           roots
@@ -382,41 +380,41 @@ class MxlParser {
           }).firstOrNull;
       scorePath = root?.getAttribute('full-path');
     } else {
-      scorePath = archive.files
-          .where((file) {
-            final name = file.name.toLowerCase();
-            return file.isFile &&
-                !name.startsWith('meta-inf/') &&
-                (name.endsWith('.xml') || name.endsWith('.musicxml'));
-          })
-          .firstOrNull
-          ?.name;
+      scorePath = entries.keys.where((path) {
+        final name = path.toLowerCase();
+        return !name.startsWith('meta-inf/') &&
+            (name.endsWith('.xml') || name.endsWith('.musicxml'));
+      }).firstOrNull;
     }
-    final score = scorePath == null ? null : _findArchiveEntry(archive, scorePath);
-    if (score == null || !score.isFile) {
+    final score = scorePath == null
+        ? null
+        : _findArchiveEntry(entries, scorePath);
+    if (score == null) {
       throw FormatException(L10n.noMusicXmlInMxl());
     }
-    return _decodeXml(score.content as List<int>);
+    return _decodeXml(score.readBytes());
   }
 
-  static ArchiveFile? _findArchiveEntry(Archive archive, String rawPath) {
-    final direct = archive.findFile(rawPath);
+  static MxlZipEntry? _findArchiveEntry(
+    Map<String, MxlZipEntry> entries,
+    String rawPath,
+  ) {
+    final direct = entries[rawPath];
     if (direct != null) return direct;
     final normalized = rawPath
         .replaceAll(r'\', '/')
         .replaceFirst(RegExp(r'^\.?/+'), '');
-    final byNormalized = archive.findFile(normalized);
+    final byNormalized = entries[normalized];
     if (byNormalized != null) return byNormalized;
     final lower = normalized.toLowerCase();
-    return archive.files
+    return entries.values
         .where(
           (file) =>
-              file.isFile &&
-              file.name
-                      .replaceAll(r'\', '/')
-                      .replaceFirst(RegExp(r'^\.?/+'), '')
-                      .toLowerCase() ==
-                  lower,
+              file.filename
+                  .replaceAll(r'\', '/')
+                  .replaceFirst(RegExp(r'^\.?/+'), '')
+                  .toLowerCase() ==
+              lower,
         )
         .firstOrNull;
   }

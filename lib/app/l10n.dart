@@ -77,6 +77,7 @@ class L10n {
   static String doneMelodyFinished() => _text('doneMelodyFinished');
   static String playbackFinished() => _text('playbackFinished');
   static String noMusicXmlInMxl() => _text('noMusicXmlInMxl');
+  static String get encryptedMxl => _text('encryptedMxl');
   static String measuresCount(int count) =>
       _text('measuresCount', {'count': count});
   static String done() => _text('done');

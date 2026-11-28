@@ -28,6 +28,8 @@ const localizedMessages = <String, Map<String, String>>{
     'doneMelodyFinished': 'Done: melody completed',
     'playbackFinished': 'Playback finished',
     'noMusicXmlInMxl': 'No MusicXML file inside MXL',
+    'encryptedMxl':
+        'Encrypted MXL files are unsupported. Open a copy saved without a password.',
     'measuresCount': 'Measures: {count}',
     'done': 'Done',
     'settings': 'Settings',
@@ -216,6 +218,8 @@ const localizedMessages = <String, Map<String, String>>{
     'doneMelodyFinished': 'Готово: мелодия пройдена',
     'playbackFinished': 'Проигрыш завершен',
     'noMusicXmlInMxl': 'В MXL нет MusicXML файла',
+    'encryptedMxl':
+        'Зашифрованные файлы MXL не поддерживаются. Откройте копию, сохранённую без пароля.',
     'measuresCount': 'Тактов: {count}',
     'done': 'Готово',
     'settings': 'Настройки',
@@ -405,6 +409,8 @@ const localizedMessages = <String, Map<String, String>>{
     'doneMelodyFinished': 'Fatto: melodia completata',
     'playbackFinished': 'Riproduzione terminata',
     'noMusicXmlInMxl': 'Il file MXL non contiene un file MusicXML',
+    'encryptedMxl':
+        'I file MXL cifrati non sono supportati. Apri una copia salvata senza password.',
     'measuresCount': 'Battute: {count}',
     'done': 'Fine',
     'settings': 'Impostazioni',
@@ -594,6 +600,8 @@ const localizedMessages = <String, Map<String, String>>{
     'doneMelodyFinished': 'Terminé : mélodie jouée',
     'playbackFinished': 'Lecture terminée',
     'noMusicXmlInMxl': 'Le fichier MXL ne contient aucun fichier MusicXML',
+    'encryptedMxl':
+        'Les fichiers MXL chiffrés ne sont pas pris en charge. Ouvrez une copie enregistrée sans mot de passe.',
     'measuresCount': 'Mesures : {count}',
     'done': 'Terminé',
     'settings': 'Réglages',
@@ -783,6 +791,8 @@ const localizedMessages = <String, Map<String, String>>{
     'doneMelodyFinished': 'Fertig: Melodie abgeschlossen',
     'playbackFinished': 'Wiedergabe beendet',
     'noMusicXmlInMxl': 'Keine MusicXML-Datei in der MXL-Datei',
+    'encryptedMxl':
+        'Verschlüsselte MXL-Dateien werden nicht unterstützt. Öffne eine ohne Passwort gespeicherte Kopie.',
     'measuresCount': 'Takte: {count}',
     'done': 'Fertig',
     'settings': 'Einstellungen',
@@ -971,6 +981,8 @@ const localizedMessages = <String, Map<String, String>>{
     'doneMelodyFinished': 'Listo: melodía completada',
     'playbackFinished': 'Reproducción terminada',
     'noMusicXmlInMxl': 'El archivo MXL no contiene ningún archivo MusicXML',
+    'encryptedMxl':
+        'Los archivos MXL cifrados no son compatibles. Abre una copia guardada sin contraseña.',
     'measuresCount': 'Compases: {count}',
     'done': 'Listo',
     'settings': 'Ajustes',
