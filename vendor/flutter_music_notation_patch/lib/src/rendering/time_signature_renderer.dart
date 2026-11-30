@@ -1,10 +1,11 @@
 // lib/src/rendering/time_signature_renderer.dart
 
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/time_signature.dart';
 import 'glyph_provider.dart';
 
-/// Renders time signature symbols (numbers or symbols)
+/// Renders SMuFL Bravura time signatures aligned via alphabetic baseline.
 class TimeSignatureRenderer {
   final double staffSpaceSize;
   final Color color;
@@ -14,118 +15,101 @@ class TimeSignatureRenderer {
     this.color = Colors.black,
   });
 
-  /// Paint the time signature
   void paint(
     Canvas canvas,
     double x,
     double staffTopY,
     TimeSignature timeSignature,
   ) {
-    // Use symbols for common time and cut time
+    if (!timeSignature.visible) return;
     if (timeSignature.isCommonTime) {
-      _drawCommonTimeSymbol(canvas, x, staffTopY);
+      GlyphProvider.paintSmuflGlyph(
+        canvas,
+        GlyphProvider.timeSigCommon,
+        staffSpaceSize,
+        Offset(x, staffTopY + staffSpaceSize * 2.0),
+        color: color,
+      );
       return;
     }
 
     if (timeSignature.isCutTime) {
-      _drawCutTimeSymbol(canvas, x, staffTopY);
+      GlyphProvider.paintSmuflGlyph(
+        canvas,
+        GlyphProvider.timeSigCutCommon,
+        staffSpaceSize,
+        Offset(x, staffTopY + staffSpaceSize * 2.0),
+        color: color,
+      );
       return;
     }
 
-    // Draw stacked numbers
     _drawNumbers(canvas, x, staffTopY, timeSignature);
   }
 
-  /// Draw common time symbol (C)
-  void _drawCommonTimeSymbol(Canvas canvas, double x, double staffTopY) {
-    final textPainter = GlyphProvider.getGlyph(
-      GlyphProvider.timeSigCommon,
-      staffSpaceSize * 4,
-      color: color,
-    );
-
-    final y = staffTopY + (staffSpaceSize * 2) - textPainter.height / 2;
-    textPainter.paint(canvas, Offset(x, y));
-  }
-
-  /// Draw cut time symbol (¢)
-  void _drawCutTimeSymbol(Canvas canvas, double x, double staffTopY) {
-    final textPainter = GlyphProvider.getGlyph(
-      GlyphProvider.timeSigCutCommon,
-      staffSpaceSize * 4,
-      color: color,
-    );
-
-    final y = staffTopY + (staffSpaceSize * 2) - textPainter.height / 2;
-    textPainter.paint(canvas, Offset(x, y));
-  }
-
-  /// Draw time signature as stacked numbers
   void _drawNumbers(
     Canvas canvas,
     double x,
     double staffTopY,
     TimeSignature timeSignature,
   ) {
-    final fontSize = staffSpaceSize * 4;
-    final numeratorPainter = GlyphProvider.getGlyph(
-      GlyphProvider.getTimeSignatureNumber(timeSignature.beats),
-      fontSize,
-      color: color,
+    final numCode = GlyphProvider.getTimeSignatureNumber(timeSignature.beats);
+    final denCode = GlyphProvider.getTimeSignatureNumber(
+      timeSignature.beatUnit,
     );
-    final denominatorPainter = GlyphProvider.getGlyph(
-      GlyphProvider.getTimeSignatureNumber(timeSignature.beatUnit),
-      fontSize,
-      color: color,
-    );
+    final numWidth = GlyphProvider.measureSmuflGlyph(
+      numCode,
+      staffSpaceSize,
+    ).width;
+    final denWidth = GlyphProvider.measureSmuflGlyph(
+      denCode,
+      staffSpaceSize,
+    ).width;
+    final centerX = x + math.max(numWidth, denWidth) / 2.0;
 
-    // Position: centered on staff
-    final staffMiddle = staffTopY + (staffSpaceSize * 2);
-    final width = numeratorPainter.width > denominatorPainter.width
-        ? numeratorPainter.width
-        : denominatorPainter.width;
-
-    // Numerator above middle line
-    final numeratorY = staffMiddle - staffSpaceSize;
-    numeratorPainter.paint(
+    GlyphProvider.paintSmuflGlyph(
       canvas,
-      Offset(
-        x + (width - numeratorPainter.width) / 2,
-        numeratorY - numeratorPainter.height / 2,
-      ),
+      numCode,
+      staffSpaceSize,
+      Offset(centerX, staffTopY + staffSpaceSize * 1.0),
+      color: color,
+      centerHorizontally: true,
     );
-
-    // Denominator below middle line
-    final denominatorY = staffMiddle + staffSpaceSize;
-    denominatorPainter.paint(
+    GlyphProvider.paintSmuflGlyph(
       canvas,
-      Offset(
-        x + (width - denominatorPainter.width) / 2,
-        denominatorY - denominatorPainter.height / 2,
-      ),
+      denCode,
+      staffSpaceSize,
+      Offset(centerX, staffTopY + staffSpaceSize * 3.0),
+      color: color,
+      centerHorizontally: true,
     );
   }
 
-  /// Calculate the width occupied by the time signature
   double getWidth(TimeSignature timeSignature) {
-    if (timeSignature.isCommonTime || timeSignature.isCutTime) {
-      return staffSpaceSize * 2.5;
+    if (!timeSignature.visible) return 0;
+    if (timeSignature.isCommonTime) {
+      return GlyphProvider.measureSmuflGlyph(
+            GlyphProvider.timeSigCommon,
+            staffSpaceSize,
+          ).width +
+          staffSpaceSize * 0.6;
+    }
+    if (timeSignature.isCutTime) {
+      return GlyphProvider.measureSmuflGlyph(
+            GlyphProvider.timeSigCutCommon,
+            staffSpaceSize,
+          ).width +
+          staffSpaceSize * 0.6;
     }
 
-    // Use the wider of the two numbers
-    final fontSize = staffSpaceSize * 4;
-    final numeratorPainter = GlyphProvider.getGlyph(
+    final numWidth = GlyphProvider.measureSmuflGlyph(
       GlyphProvider.getTimeSignatureNumber(timeSignature.beats),
-      fontSize,
-    );
-    final denominatorPainter = GlyphProvider.getGlyph(
+      staffSpaceSize,
+    ).width;
+    final denWidth = GlyphProvider.measureSmuflGlyph(
       GlyphProvider.getTimeSignatureNumber(timeSignature.beatUnit),
-      fontSize,
-    );
-
-    return (numeratorPainter.width > denominatorPainter.width
-            ? numeratorPainter.width
-            : denominatorPainter.width) +
-        staffSpaceSize * 1.35;
+      staffSpaceSize,
+    ).width;
+    return math.max(numWidth, denWidth) + staffSpaceSize * 0.85;
   }
 }

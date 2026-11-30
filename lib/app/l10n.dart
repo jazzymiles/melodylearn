@@ -77,6 +77,7 @@ class L10n {
   static String doneMelodyFinished() => _text('doneMelodyFinished');
   static String playbackFinished() => _text('playbackFinished');
   static String noMusicXmlInMxl() => _text('noMusicXmlInMxl');
+  static String get encryptedMxl => _text('encryptedMxl');
   static String measuresCount(int count) =>
       _text('measuresCount', {'count': count});
   static String done() => _text('done');
@@ -104,6 +105,9 @@ class L10n {
   static String get noExternalKeyboard => _text('noExternalKeyboard');
   static String get playOnScreen => _text('playOnScreen');
   static String get midiConnectedStatus => _text('midiConnectedStatus');
+  static String get midiOutput => _text('midiOutput');
+  static String get dawInputHint => _text('dawInputHint');
+  static String get midiOutputUnavailable => _text('midiOutputUnavailable');
   static String get refreshDevices => _text('refreshDevices');
   static String get yourSpace => _text('yourSpace');
   static String get theme => _text('theme');
@@ -263,4 +267,96 @@ class L10n {
   static String trainerStreakStats(int streak, int accuracy) =>
       _text('trainerStreakStats', {'streak': streak, 'accuracy': accuracy});
   static String get trainerNoPlayableNotes => _text('trainerNoPlayableNotes');
+
+  // Step 1: Recent scores, Loop ladder, Flow mode, Hands-free MIDI
+  static String get recentScores => _text('recentScores');
+  static String recentScoreMeta(int measure, int bpm) =>
+      _text('recentScoreMeta', {'measure': measure, 'bpm': bpm});
+  static String get removeFromRecent => _text('removeFromRecent');
+  static String get loopSettings => _text('loopSettings');
+  static String get loopStartLabel => _text('loopStartLabel');
+  static String get loopEndLabel => _text('loopEndLabel');
+  static String get loopDragHint => _text('loopDragHint');
+  static String get tempoLadder => _text('tempoLadder');
+  static String tempoLadderCaption(int step, int passes) =>
+      _text('tempoLadderCaption', {'step': step, 'passes': passes});
+  static String tempoLadderSteppedUp(int step, int bpm) =>
+      _text('tempoLadderSteppedUp', {'step': step, 'bpm': bpm});
+  static String get flowPractice => _text('flowPractice');
+  static String flowPracticeActive(int bpm) =>
+      _text('flowPracticeActive', {'bpm': bpm});
+  static String get handsFreeMidi => _text('handsFreeMidi');
+  static String get midiCommandKey => _text('midiCommandKey');
+  static String midiCommandKeyHint(String note) =>
+      _text('midiCommandKeyHint', {'note': note});
+  static String get midiPickKey => _text('midiPickKey');
+  static String get midiPressAnyKey => _text('midiPressAnyKey');
+  static String get midiResetAutoKey => _text('midiResetAutoKey');
+  static String get midiControllerShortcuts => _text('midiControllerShortcuts');
+  static String get midiLearnAssign => _text('midiLearnAssign');
+  static String get midiLearnListening => _text('midiLearnListening');
+  static String get midiClearBinding => _text('midiClearBinding');
+  static String get cmdRestart => _text('cmdRestart');
+  static String get cmdSlower => _text('cmdSlower');
+  static String get cmdFaster => _text('cmdFaster');
+  static String get cmdListenToggle => _text('cmdListenToggle');
+  static String get cmdHandCycle => _text('cmdHandCycle');
+  static String get cmdLoopToggle => _text('cmdLoopToggle');
+  static String get cmdMetronomeToggle => _text('cmdMetronomeToggle');
+  static String midiCommandOverlayBanner(String note) =>
+      _text('midiCommandOverlayBanner', {'note': note});
+
+  // Steps 2 & 3: MIDI import/arrangement, GM presets, Piano Roll, Trainer 2.0
+  static String get midiArrangement => _text('midiArrangement');
+  static String get splitPointLabel => _text('splitPointLabel');
+  static String get backingBand => _text('backingBand');
+  static String get midiTracksHeader => _text('midiTracksHeader');
+  static String get roleAutoSplit => _text('roleAutoSplit');
+  static String get roleRightHand => _text('roleRightHand');
+  static String get roleLeftHand => _text('roleLeftHand');
+  static String get roleBacking => _text('roleBacking');
+  static String get roleMuted => _text('roleMuted');
+  static String get instrumentPreset => _text('instrumentPreset');
+  static String gmPresetName(int program) => switch (program) {
+    0 => _text('presetGrandPiano'),
+    1 => _text('presetBrightPiano'),
+    4 => _text('presetElectricPiano'),
+    5 => _text('presetChorusedEp'),
+    6 => _text('presetHarpsichord'),
+    10 => _text('presetMusicBox'),
+    11 => _text('presetVibraphone'),
+    19 => _text('presetChurchOrgan'),
+    24 => _text('presetNylonGuitar'),
+    48 => _text('presetStrings'),
+    _ => 'GM ${program + 1}',
+  };
+  static String get pianoRollView => _text('pianoRollView');
+  static String get pianoRollCaption => _text('pianoRollCaption');
+  static String get clefGrandStaff => _text('clefGrandStaff');
+  static String get presetGrandStaff => _text('presetGrandStaff');
+  static String get presetGrandStaffHint => _text('presetGrandStaffHint');
+  static String get trainerModeLabel => _text('trainerModeLabel');
+  static String get trainerModeNotes => _text('trainerModeNotes');
+  static String get trainerModeIntervals => _text('trainerModeIntervals');
+  static String get trainerModeChords => _text('trainerModeChords');
+  static String get trainerAdaptiveMode => _text('trainerAdaptiveMode');
+  static String get trainerAdaptiveCaption => _text('trainerAdaptiveCaption');
+  static String get trainerPromptChord => _text('trainerPromptChord');
+
+  // Wave 2: Chord HUD, Fingering, Part selector, Multi-system Sheet View
+  static String chordDetected(String chord) =>
+      _text('chordDetected', {'chord': chord});
+  static String get showFingering => _text('showFingering');
+  static String get sheetView => _text('sheetView');
+  static String get sheetViewCaption => _text('sheetViewCaption');
+  static String get scorePartSelector => _text('scorePartSelector');
+  static String get chooseScorePart => _text('chooseScorePart');
+  static String get viewMenu => _text('viewMenu');
+  static String get scoreDisplayHeader => _text('scoreDisplayHeader');
+  static String get scoreSingleLine => _text('scoreSingleLine');
+  static String get scoreMultiLine => _text('scoreMultiLine');
+  static String get scoreHidden => _text('scoreHidden');
+  static String get measuresPerLine => _text('measuresPerLine');
+  static String get accompanimentSound => _text('accompanimentSound');
+  static String get accompanimentMuted => _text('accompanimentMuted');
 }

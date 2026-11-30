@@ -103,28 +103,34 @@ void main() {
     );
 
     await showEvent(0);
-    expect(notationView().measureLabels, ['1', '2']);
+    expect(notationView().measureLabels, ['1', '2', '3']);
     expect(notationView().activeTrebleNotes.single.pitch.midiNumber, 60);
     await showEvent(1);
-    expect(notationView().measureLabels, ['1', '2']);
+    expect(notationView().measureLabels, ['1', '2', '3']);
     expect(notationView().activeTrebleNotes.single.pitch.midiNumber, 62);
+    final offsetAtEvent1 = tester
+        .widget<SingleChildScrollView>(horizontalViewport())
+        .controller!
+        .offset;
+    expect(
+      offsetAtEvent1,
+      greaterThan(0),
+      reason: 'Continuous ribbon scrolls smoothly to keep lookahead visible.',
+    );
+    await tester.tapAt(tester.getRect(horizontalViewport()).centerLeft + const Offset(90, 0));
+    expect(soughtEvent, isNotNull);
+
+    await showEvent(2);
+    expect(notationView().measureLabels, ['1', '2', '3']);
+    expect(notationView().activeTrebleNotes.single.pitch.midiNumber, 64);
     expect(
       tester
           .widget<SingleChildScrollView>(horizontalViewport())
           .controller!
           .offset,
-      greaterThan(0),
-      reason: 'The next target remains reachable inside a narrow score view.',
+      greaterThanOrEqualTo(offsetAtEvent1),
     );
-    await tester.tapAt(
-      tester.getRect(horizontalViewport()).centerRight - const Offset(24, 0),
-    );
-    expect(soughtEvent, 1);
-
-    await showEvent(2);
-    expect(notationView().measureLabels, ['3']);
-    expect(notationView().activeTrebleNotes.single.pitch.midiNumber, 64);
-    await tester.tapAt(tester.getCenter(horizontalViewport()));
+    await tester.tapAt(tester.getRect(horizontalViewport()).centerRight - const Offset(30, 0));
     expect(soughtEvent, 2);
     expect(tester.takeException(), isNull);
   });

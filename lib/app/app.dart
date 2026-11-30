@@ -1,13 +1,17 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import '../features/practice/practice_controller.dart';
 import '../features/practice/practice_screen.dart';
+import '../services/studio_storage.dart';
 import 'design_tokens.dart';
 import 'l10n.dart';
 import 'studio_preferences.dart';
 
 class MelodyLearnApp extends StatefulWidget {
-  const MelodyLearnApp({super.key, this.home});
+  const MelodyLearnApp({super.key, this.home, this.storage});
   final Widget? home;
+  final StudioStorage? storage;
 
   @override
   State<MelodyLearnApp> createState() => _MelodyLearnAppState();
@@ -16,11 +20,23 @@ class MelodyLearnApp extends StatefulWidget {
 class _MelodyLearnAppState extends State<MelodyLearnApp>
     with WidgetsBindingObserver {
   final preferences = StudioPreferences();
+  PracticeController? _managedController;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.home == null) {
+      final storage =
+          widget.storage ??
+          (Platform.environment.containsKey('FLUTTER_TEST')
+              ? null
+              : StudioStorage.defaultMacOS());
+      _managedController = PracticeController(
+        storage: storage,
+        preferences: preferences,
+      )..initialize();
+    }
   }
 
   @override
@@ -31,6 +47,7 @@ class _MelodyLearnAppState extends State<MelodyLearnApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _managedController?.dispose();
     preferences.dispose();
     super.dispose();
   }
@@ -49,7 +66,7 @@ class _MelodyLearnAppState extends State<MelodyLearnApp>
         themeMode: preferences.themeMode,
         theme: _studioTheme(AppPalette.light, Brightness.light),
         darkTheme: _studioTheme(AppPalette.dark, Brightness.dark),
-        home: widget.home ?? const MelodyLearnHome(),
+        home: widget.home ?? MelodyLearnHome(controller: _managedController),
       ),
     ),
   );
@@ -107,6 +124,14 @@ ThemeData _studioTheme(AppPalette colors, Brightness brightness) {
     visualDensity: VisualDensity.compact,
     dialogTheme: DialogThemeData(
       backgroundColor: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.surface),
+        side: BorderSide(color: colors.border),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: colors.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.surface),

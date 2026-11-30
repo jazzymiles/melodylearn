@@ -1,14 +1,18 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:math' as math;
-import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import '../models/piece.dart';
 import '../app/l10n.dart';
 import 'score_timeline.dart';
+import 'mxl_archive.dart';
 
 class MxlParser {
-  static Piece parse(Uint8List bytes, String fallbackName) {
+  static Piece parse(
+    Uint8List bytes,
+    String fallbackName, {
+    String? selectedPartId,
+  }) {
     final xmlText = _extractXml(bytes);
     final document = XmlDocument.parse(xmlText);
     if (document.rootElement.name.local != 'score-partwise') {
@@ -32,10 +36,17 @@ class MxlParser {
     final composer = composers.isEmpty
         ? _credit(document, 'composer')
         : composers.join(' · ');
-    final part = document.findAllElements('part').firstOrNull;
-    if (part == null) {
+    final partElements = document.rootElement.findElements('part').toList();
+    if (partElements.isEmpty) {
       throw FormatException(L10n.noMusicXmlInMxl());
     }
+    final (availableParts, chosenPartIndex) = _selectPart(
+      document,
+      partElements,
+      selectedPartId: selectedPartId,
+    );
+    final part = partElements[chosenPartIndex];
+    final chosenPartId = availableParts[chosenPartIndex].id;
     // Convert every duration to a common integer tick unit. Source divisions
     // may change between measures or even between voices in one measure.
     var divisions = 1;
@@ -58,6 +69,7 @@ class MxlParser {
     var fifths = 0;
     var beats = '4';
     var beatType = '4';
+    var showTimeSignature = true;
     final tempoChanges = <TempoChange>[];
     var activeEndings = <int>{};
     final measures = <MeasureInfo>[];
@@ -90,10 +102,17 @@ class MxlParser {
       var measureFifths = fifths;
       var measureTimeSignature = '$beats/$beatType';
       final scoreElements = <ScoreElement>[];
+      final playbackGraces = <PlaybackGrace>[];
       for (final child in measure.children.whereType<XmlElement>()) {
         if (child.name.local == 'attributes') {
           sourceDivisions = _intText(child, 'divisions') ?? sourceDivisions;
           fifths = _intText(child, 'fifths') ?? fifths;
+          final time = child.getElement('time');
+          if (time != null) {
+            showTimeSignature =
+                time.getAttribute('print-object') != 'no' &&
+                time.getElement('senza-misura') == null;
+          }
           final nextBeats = child
               .findAllElements('beats')
               .firstOrNull
@@ -133,7 +152,8 @@ class MxlParser {
         } else if (child.name.local == 'note') {
           // Grace notes have no metrical duration. Keep their engraving data,
           // but never turn them into a simultaneous required piano attack.
-          final isGrace = child.findElements('grace').isNotEmpty;
+          final grace = child.getElement('grace');
+          final isGrace = grace != null;
           final duration = isGrace ? 0 : durationOf(child);
           final chord = child.findElements('chord').isNotEmpty;
           final onset = chord ? lastOnset : cursor;
@@ -202,8 +222,26 @@ class MxlParser {
               tupletNormal: tupletNormal,
               measureIndex: measureIndex,
               measureNumber: measureNumber,
+              fingering: _fingeringFor(child),
             );
             ScoreElement? chordElement;
+            if (isGrace) {
+              // For a zero-duration grace note, attack and release both refer
+              // to its written onset. A negative attack anticipates the beat.
+              final scale = divisions ~/ sourceDivisions;
+              final attack = _performanceOffset(child, 'attack', scale);
+              final release = _performanceOffset(child, 'release', scale) ?? 0;
+              if (attack != null &&
+                  attack < 0 &&
+                  release > attack &&
+                  release <= 0) {
+                playbackGraces.add((
+                  tick: onset + attack,
+                  endTick: onset + release,
+                  note: detail,
+                ));
+              }
+            }
             if (chord) {
               for (final element in scoreElements.reversed) {
                 if (!element.isRest &&
@@ -228,6 +266,7 @@ class MxlParser {
                   isRest: false,
                   isMeasureRest: false,
                   isGrace: isGrace,
+                  graceSlash: grace?.getAttribute('slash') == 'yes',
                   type: noteType,
                   dots: dots,
                   notes: [detail],
@@ -297,7 +336,16 @@ class MxlParser {
           divisions: measureDivisions,
           fifths: measureFifths,
           timeSignature: measureTimeSignature,
+          showTimeSignature: showTimeSignature,
+          showEndBarline: !measure
+              .findElements('barline')
+              .any(
+                (bar) =>
+                    (bar.getAttribute('location') ?? 'right') == 'right' &&
+                    bar.getElement('bar-style')?.innerText.trim() == 'none',
+              ),
           elements: scoreElements,
+          playbackGraces: playbackGraces,
           repeatStart: repeats.any(
             (r) => r.getAttribute('direction') == 'forward',
           ),
@@ -321,6 +369,12 @@ class MxlParser {
       measureIndex++;
     }
 
+    if (tempoChanges.isEmpty && chosenPartIndex != 0) {
+      tempoChanges.addAll(
+        _extractFallbackTempos(partElements.first, measures),
+      );
+    }
+
     final timeline = ScoreTimeline.build(scoreMeasures, tempoChanges);
 
     return Piece(
@@ -335,9 +389,18 @@ class MxlParser {
       tempoChanges: timeline.tempos,
       totalTicks: timeline.totalTicks,
       events: timeline.events,
+      gracesByStepTick: timeline.gracesByStepTick,
       measures: measures,
       scoreMeasures: scoreMeasures,
+      availableParts: availableParts,
+      selectedPartId: chosenPartId,
     );
+  }
+
+  static int? _performanceOffset(XmlElement note, String attribute, int scale) {
+    final value = double.tryParse(note.getAttribute(attribute) ?? '');
+    final scaled = value == null ? null : value * scale;
+    return scaled != null && scaled.isFinite ? scaled.round() : null;
   }
 
   static Set<int> _endingNumbers(String text) {
@@ -360,13 +423,11 @@ class MxlParser {
     // feeding their binary bytes to the XML parser.
     final isZip = bytes.length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4b;
     if (!isZip) return _decodeXml(bytes);
-    final archive = ZipDecoder().decodeBytes(bytes);
-    final container = archive.findFile('META-INF/container.xml');
+    final entries = readMxlArchive(bytes);
+    final container = entries['META-INF/container.xml'];
     String? scorePath;
     if (container != null) {
-      final containerXml = XmlDocument.parse(
-        _decodeXml(container.content as List<int>),
-      );
+      final containerXml = XmlDocument.parse(_decodeXml(container.readBytes()));
       final roots = containerXml.findAllElements('rootfile').toList();
       final root =
           roots
@@ -382,41 +443,41 @@ class MxlParser {
           }).firstOrNull;
       scorePath = root?.getAttribute('full-path');
     } else {
-      scorePath = archive.files
-          .where((file) {
-            final name = file.name.toLowerCase();
-            return file.isFile &&
-                !name.startsWith('meta-inf/') &&
-                (name.endsWith('.xml') || name.endsWith('.musicxml'));
-          })
-          .firstOrNull
-          ?.name;
+      scorePath = entries.keys.where((path) {
+        final name = path.toLowerCase();
+        return !name.startsWith('meta-inf/') &&
+            (name.endsWith('.xml') || name.endsWith('.musicxml'));
+      }).firstOrNull;
     }
-    final score = scorePath == null ? null : _findArchiveEntry(archive, scorePath);
-    if (score == null || !score.isFile) {
+    final score = scorePath == null
+        ? null
+        : _findArchiveEntry(entries, scorePath);
+    if (score == null) {
       throw FormatException(L10n.noMusicXmlInMxl());
     }
-    return _decodeXml(score.content as List<int>);
+    return _decodeXml(score.readBytes());
   }
 
-  static ArchiveFile? _findArchiveEntry(Archive archive, String rawPath) {
-    final direct = archive.findFile(rawPath);
+  static MxlZipEntry? _findArchiveEntry(
+    Map<String, MxlZipEntry> entries,
+    String rawPath,
+  ) {
+    final direct = entries[rawPath];
     if (direct != null) return direct;
     final normalized = rawPath
         .replaceAll(r'\', '/')
         .replaceFirst(RegExp(r'^\.?/+'), '');
-    final byNormalized = archive.findFile(normalized);
+    final byNormalized = entries[normalized];
     if (byNormalized != null) return byNormalized;
     final lower = normalized.toLowerCase();
-    return archive.files
+    return entries.values
         .where(
           (file) =>
-              file.isFile &&
-              file.name
-                      .replaceAll(r'\', '/')
-                      .replaceFirst(RegExp(r'^\.?/+'), '')
-                      .toLowerCase() ==
-                  lower,
+              file.filename
+                  .replaceAll(r'\', '/')
+                  .replaceFirst(RegExp(r'^\.?/+'), '')
+                  .toLowerCase() ==
+              lower,
         )
         .firstOrNull;
   }
@@ -674,5 +735,206 @@ class MxlParser {
       -2 => '𝄫',
       _ => null,
     };
+  }
+
+  static String? _fingeringFor(XmlElement note) {
+    final values = note
+        .findAllElements('fingering')
+        .map((el) => el.innerText.trim())
+        .where((text) => text.isNotEmpty)
+        .toList();
+    if (values.isEmpty) return null;
+    final joined = values.join('-');
+    return joined.length <= 7 ? joined : values.first.substring(0, 6);
+  }
+
+  static (List<ScorePartSummary>, int) _selectPart(
+    XmlDocument document,
+    List<XmlElement> partElements, {
+    String? selectedPartId,
+  }) {
+    final scorePartById = <String, XmlElement>{};
+    for (final sp in document.findAllElements('score-part')) {
+      final id = sp.getAttribute('id')?.trim();
+      if (id != null && id.isNotEmpty) {
+        scorePartById[id] = sp;
+      }
+    }
+
+    final summaries = <ScorePartSummary>[];
+    final affinities = <int>[];
+
+    for (var idx = 0; idx < partElements.length; idx++) {
+      final partEl = partElements[idx];
+      final rawId = partEl.getAttribute('id')?.trim();
+      final id = (rawId != null && rawId.isNotEmpty) ? rawId : 'P${idx + 1}';
+      final meta = rawId == null ? null : scorePartById[rawId];
+      final partName = meta
+          ?.findElements('part-name')
+          .firstOrNull
+          ?.innerText
+          .trim();
+      final abbrev = meta
+          ?.findElements('part-abbreviation')
+          .firstOrNull
+          ?.innerText
+          .trim();
+      final instName = meta
+          ?.findAllElements('instrument-name')
+          .firstOrNull
+          ?.innerText
+          .trim();
+      final midiProgram = meta == null ? null : _intText(meta, 'midi-program');
+      final midiChannel = meta == null ? null : _intText(meta, 'midi-channel');
+
+      final displayName = [partName, instName, abbrev]
+              .whereType<String>()
+              .firstWhere((s) => s.isNotEmpty, orElse: () => 'Part ${idx + 1}');
+
+      var maxStaves = 1;
+      var playableNotes = 0;
+      var unplayableNotes = 0;
+      for (final st in partEl.findAllElements('staves')) {
+        final parsed = int.tryParse(st.innerText.trim());
+        if (parsed != null && parsed > maxStaves) maxStaves = parsed;
+      }
+      for (final note in partEl.findAllElements('note')) {
+        final staffNum = _intText(note, 'staff');
+        if (staffNum != null && staffNum > maxStaves) maxStaves = staffNum;
+        if (note.findElements('unpitched').isNotEmpty) {
+          unplayableNotes++;
+          continue;
+        }
+        final pitch = note.findElements('pitch').firstOrNull;
+        if (pitch == null) continue;
+        final safeMidi = _trySafeMidiFromPitch(pitch);
+        if (safeMidi != null && safeMidi >= 21 && safeMidi <= 108) {
+          playableNotes++;
+        } else {
+          unplayableNotes++;
+        }
+      }
+
+      final summary = ScorePartSummary(
+        id: id,
+        name: displayName,
+        instrumentName: (instName != null && instName.isNotEmpty)
+            ? instName
+            : null,
+        midiProgram: midiProgram,
+        staves: maxStaves,
+        noteCount: playableNotes,
+      );
+      summaries.add(summary);
+      affinities.add(
+        _partPianoAffinity(
+          summary: summary,
+          midiChannel: midiChannel,
+          unplayableNotes: unplayableNotes,
+        ),
+      );
+    }
+
+    if (selectedPartId != null && selectedPartId.isNotEmpty) {
+      final explicitIdx = summaries.indexWhere((s) => s.id == selectedPartId);
+      if (explicitIdx != -1) return (summaries, explicitIdx);
+    }
+
+    var bestIdx = 0;
+    for (var i = 1; i < affinities.length; i++) {
+      if (affinities[i] > affinities[bestIdx]) {
+        bestIdx = i;
+      }
+    }
+    return (summaries, bestIdx);
+  }
+
+  static int _partPianoAffinity({
+    required ScorePartSummary summary,
+    required int? midiChannel,
+    required int unplayableNotes,
+  }) {
+    var score = 0;
+    if (summary.noteCount == 0 || unplayableNotes > 0) score -= 500;
+    if (midiChannel == 10) score -= 200;
+    if (summary.staves >= 2) score += 60;
+
+    final label = '${summary.name} ${summary.instrumentName ?? ''}'
+        .toLowerCase();
+    final hasPianoKeyword = RegExp(
+      r'(piano|pno|pianoforte|klavier|clavier|фортепиано|рояль|пианино)',
+    ).hasMatch(label);
+    final hasKeysKeyword = RegExp(
+      r'(keyboard|keys|rhodes|wurlitzer|epiano|e\.piano|harpsichord|cembalo|clavinet|celesta|organ|орган|клавиш|клавесин|synth)',
+    ).hasMatch(label);
+    if (hasPianoKeyword) {
+      score += 70;
+    } else if (hasKeysKeyword) {
+      score += 40;
+    } else if (RegExp(
+      r'(drum|perc|ударн|vocal|voice|вокал|голос|choir|хор|soprano|alto|tenor|\bbass\b|violin|скрипк|viola|cello|flute|флейт|guitar|гитар|trumpet|труб|sax)',
+    ).hasMatch(label)) {
+      score -= 25;
+    }
+
+    final prog = summary.midiProgram;
+    if (prog != null) {
+      if (prog >= 1 && prog <= 8) {
+        score += 55;
+      } else if (prog >= 17 && prog <= 24) {
+        score += 25;
+      } else if (prog >= 9 && prog <= 16) {
+        score += 15;
+      }
+    }
+    score += math.min(20, summary.noteCount ~/ 16);
+    return score;
+  }
+
+  static int? _trySafeMidiFromPitch(XmlElement pitch) {
+    const steps = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11};
+    final step = pitch
+        .findElements('step')
+        .firstOrNull
+        ?.innerText
+        .trim()
+        .toUpperCase();
+    final stepSemitone = step == null ? null : steps[step];
+    final octave = _intText(pitch, 'octave');
+    if (stepSemitone == null || octave == null) return null;
+    final alterText = pitch.findElements('alter').firstOrNull?.innerText.trim();
+    var alter = 0;
+    if (alterText != null) {
+      final parsed = double.tryParse(alterText);
+      if (parsed == null ||
+          !parsed.isFinite ||
+          parsed != parsed.truncateToDouble() ||
+          parsed < -2 ||
+          parsed > 2) {
+        return null;
+      }
+      alter = parsed.toInt();
+    }
+    return (octave + 1) * 12 + stepSemitone + alter;
+  }
+
+  static List<TempoChange> _extractFallbackTempos(
+    XmlElement topPart,
+    List<MeasureInfo> targetMeasures,
+  ) {
+    final result = <TempoChange>[];
+    final topMeasures = topPart.findElements('measure').toList();
+    final count = math.min(topMeasures.length, targetMeasures.length);
+    for (var i = 0; i < count; i++) {
+      for (final child in topMeasures[i].children.whereType<XmlElement>()) {
+        if (child.name.local == 'direction' || child.name.local == 'sound') {
+          final bpm = _soundTempo(child) ?? _metronomeTempo(child);
+          if (bpm != null) {
+            result.add(TempoChange(targetMeasures[i].startTick, bpm));
+          }
+        }
+      }
+    }
+    return result;
   }
 }

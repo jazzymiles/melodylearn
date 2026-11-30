@@ -8,6 +8,8 @@ import '../../app/design_tokens.dart';
 import '../../app/l10n.dart';
 import '../../app/accessible_icon_button.dart';
 import '../../models/music_helpers.dart';
+import '../../services/studio_storage.dart';
+import 'piano_roll_view.dart';
 
 enum KeyLabelVisibility { cOnly, all, none }
 
@@ -35,6 +37,10 @@ class PianoKeyboard extends StatefulWidget {
     this.qwertyEnabled = false,
     this.qwertyOctave = 4,
     this.onToggleQwerty,
+    this.midiCommandOverlayActive = false,
+    this.midiCommandKeyNote,
+    this.viewportNotifier,
+    this.scrollController,
     this.leading,
     this.showHintsControl = true,
     this.expanded = true,
@@ -58,6 +64,10 @@ class PianoKeyboard extends StatefulWidget {
   final bool qwertyEnabled;
   final int qwertyOctave;
   final VoidCallback? onToggleQwerty;
+  final bool midiCommandOverlayActive;
+  final int? midiCommandKeyNote;
+  final ValueNotifier<PianoViewportMetrics>? viewportNotifier;
+  final ScrollController? scrollController;
   final Widget? leading;
   final bool showHintsControl;
   final bool expanded;
@@ -68,7 +78,10 @@ class PianoKeyboard extends StatefulWidget {
 }
 
 class _PianoKeyboardState extends State<PianoKeyboard> {
-  final _scroll = ScrollController();
+  final GlobalKey _rootKey = GlobalKey();
+  ScrollController? _internalScroll;
+  ScrollController get _scroll =>
+      widget.scrollController ?? (_internalScroll ??= ScrollController());
   double _keyWidth = 32;
   double _bodyHeight = 156;
   double _contentWidth = 52 * 32;
@@ -81,12 +94,42 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_publishViewport);
     _followTarget();
+  }
+
+  PianoViewportMetrics _currentMetrics([double? fallbackViewportWidth]) {
+    final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+    final box = _rootKey.currentContext?.findRenderObject() as RenderBox?;
+    final hasGeometry = box != null && box.attached && box.hasSize;
+    final globalLeft = hasGeometry ? box.localToGlobal(Offset.zero).dx : 0.0;
+    final viewportWidth = hasGeometry
+        ? box.size.width
+        : (fallbackViewportWidth ?? 0.0);
+    return PianoViewportMetrics(
+      scrollOffset: offset,
+      contentWidth: _contentWidth,
+      globalLeft: globalLeft,
+      viewportWidth: viewportWidth,
+    );
+  }
+
+  void _publishViewport() {
+    final notifier = widget.viewportNotifier;
+    if (notifier == null) return;
+    final next = _currentMetrics();
+    if (notifier.value != next) notifier.value = next;
   }
 
   @override
   void didUpdateWidget(PianoKeyboard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      (oldWidget.scrollController ?? _internalScroll)?.removeListener(
+        _publishViewport,
+      );
+      _scroll.addListener(_publishViewport);
+    }
     if (!setEquals(oldWidget.targetNotes, widget.targetNotes) ||
         oldWidget.focusMidi != widget.focusMidi ||
         (!oldWidget.expanded && widget.expanded)) {
@@ -129,7 +172,8 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _scroll.removeListener(_publishViewport);
+    _internalScroll?.dispose();
     super.dispose();
   }
 
@@ -360,6 +404,12 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
         !widget.rightHandTargetNotes.contains(midi);
     final range = widget.activeMidiRange;
     final inRange = range == null || (midi >= range.$1 && midi <= range.$2);
+    final cmdIcon =
+        widget.midiCommandOverlayActive &&
+            !isBlackKey(midi) &&
+            midi != (widget.midiCommandKeyNote ?? 21)
+        ? _commandIconForPitchClass(midi % 12)
+        : null;
     final keyWidget = _PianoKey(
       key: ValueKey(midi),
       midi: midi,
@@ -375,11 +425,24 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
       passiveLabel: widget.customKeyLabelBuilder?.call(midi),
       labelVisibility: widget.keyLabelVisibility,
       qwertyLabel: widget.qwertyEnabled ? widget.qwertyLabels[midi] : null,
+      commandIcon: cmdIcon,
       onNoteDown: widget.onNoteDown,
       onNoteUp: widget.onNoteUp,
     );
     return inRange ? keyWidget : Opacity(opacity: 0.42, child: keyWidget);
   }
+
+  static IconData? _commandIconForPitchClass(int pitchClass) =>
+      switch (MidiTransportAction.fromPitchClass(pitchClass)) {
+        MidiTransportAction.restart => Icons.skip_previous_rounded,
+        MidiTransportAction.slower => Icons.remove_rounded,
+        MidiTransportAction.faster => Icons.add_rounded,
+        MidiTransportAction.toggleListen => Icons.headphones_outlined,
+        MidiTransportAction.cycleHand => Icons.pan_tool_outlined,
+        MidiTransportAction.toggleLoop => Icons.repeat_rounded,
+        MidiTransportAction.toggleMetronome => Icons.av_timer_rounded,
+        null => null,
+      };
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -388,6 +451,14 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
       _contentWidth = _fit
           ? constraints.maxWidth
           : math.max(constraints.maxWidth, 52 * _keyWidth);
+      if (widget.viewportNotifier != null) {
+        final metrics = _currentMetrics(constraints.maxWidth);
+        if (widget.viewportNotifier!.value != metrics) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _publishViewport();
+          });
+        }
+      }
       final whiteWidth = _contentWidth / 52;
       if (widget.expanded) {
         _bodyHeight = math.max(0, constraints.maxHeight - 34);
@@ -395,6 +466,7 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
       final navigatorHeight = math.min(28.0, _bodyHeight);
       final height = math.max(0.0, _bodyHeight - navigatorHeight - 4);
       return Column(
+        key: _rootKey,
         children: [
           _toolbar(palette, constraints.maxWidth),
           Visibility(
@@ -407,50 +479,77 @@ class _PianoKeyboardState extends State<PianoKeyboard> {
                   const SizedBox(height: 4),
                   SizedBox(
                     height: height,
-                    child: ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(
-                        context,
-                      ).copyWith(scrollbars: false),
-                      child: SingleChildScrollView(
-                        controller: _scroll,
-                        scrollDirection: Axis.horizontal,
-                        child: SizedBox(
-                          width: _contentWidth,
-                          height: height,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(5),
-                            child: Stack(
-                              children: [
-                                Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final midi in _whiteNotes)
-                                      SizedBox(
-                                        width: whiteWidth,
-                                        child: _key(palette, midi),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: ScrollConfiguration(
+                            behavior: ScrollConfiguration.of(
+                              context,
+                            ).copyWith(scrollbars: false),
+                            child: SingleChildScrollView(
+                              controller: _scroll,
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                width: _contentWidth,
+                                height: height,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(5),
+                                  child: Stack(
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (final midi in _whiteNotes)
+                                            SizedBox(
+                                              width: whiteWidth,
+                                              child: _key(palette, midi),
+                                            ),
+                                        ],
                                       ),
-                                  ],
+                                      for (var midi = 21; midi <= 108; midi++)
+                                        if (isBlackKey(midi))
+                                          Positioned(
+                                            left:
+                                                _whiteNotes
+                                                        .where(
+                                                          (note) => note < midi,
+                                                        )
+                                                        .length *
+                                                    whiteWidth -
+                                                whiteWidth * .31,
+                                            top: 0,
+                                            width: whiteWidth * .62,
+                                            height: height * .63,
+                                            child: _key(palette, midi),
+                                          ),
+                                    ],
+                                  ),
                                 ),
-                                for (var midi = 21; midi <= 108; midi++)
-                                  if (isBlackKey(midi))
-                                    Positioned(
-                                      left:
-                                          _whiteNotes
-                                                  .where((note) => note < midi)
-                                                  .length *
-                                              whiteWidth -
-                                          whiteWidth * .31,
-                                      top: 0,
-                                      width: whiteWidth * .62,
-                                      height: height * .63,
-                                      child: _key(palette, midi),
-                                    ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        if (widget.midiCommandOverlayActive)
+                          Positioned(
+                            top: 6,
+                            left: 8,
+                            right: 8,
+                            child: IgnorePointer(
+                              child: Center(
+                                child: _MidiCommandHudBanner(
+                                  key: const ValueKey(
+                                    'midi-command-overlay-banner',
+                                  ),
+                                  palette: palette,
+                                  modifierNote: pianoNoteName(
+                                    widget.midiCommandKeyNote ?? 21,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   SizedBox(
@@ -706,6 +805,7 @@ class _PianoKey extends StatefulWidget {
     this.passiveLabel,
     this.labelVisibility,
     this.qwertyLabel,
+    this.commandIcon,
   });
   final int midi;
   final Color color;
@@ -716,41 +816,20 @@ class _PianoKey extends StatefulWidget {
   final String? passiveLabel;
   final KeyLabelVisibility? labelVisibility;
   final String? qwertyLabel;
+  final IconData? commandIcon;
   final void Function(int midi, {int velocity, bool sourceIsMidi}) onNoteDown;
   final void Function(int midi, {bool sourceIsMidi}) onNoteUp;
   @override
   State<_PianoKey> createState() => _PianoKeyState();
 }
 
-class _PianoKeyState extends State<_PianoKey>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shakeController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 210),
-  );
-  late final Animation<double> _shakeOffset = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween(begin: 0, end: -3.0), weight: 1),
-    TweenSequenceItem(tween: Tween(begin: -3.0, end: 3.0), weight: 2),
-    TweenSequenceItem(tween: Tween(begin: 3.0, end: -1.6), weight: 1.5),
-    TweenSequenceItem(tween: Tween(begin: -1.6, end: 0), weight: 1.5),
-  ]).animate(CurvedAnimation(parent: _shakeController, curve: Curves.easeOut));
-
+class _PianoKeyState extends State<_PianoKey> {
   Timer? _release;
   bool _focused = false;
   bool _semanticHeld = false;
   bool _noteDown = false;
   final _keyboardKeys = <LogicalKeyboardKey>{};
   final _pointers = <int>{};
-
-  @override
-  void didUpdateWidget(_PianoKey oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isLastWrong &&
-        widget.wrongShakeSeq != oldWidget.wrongShakeSeq &&
-        widget.wrongShakeSeq > 0) {
-      _shakeController.forward(from: 0);
-    }
-  }
 
   void _syncNoteState() {
     final held =
@@ -777,7 +856,6 @@ class _PianoKeyState extends State<_PianoKey>
   @override
   void dispose() {
     _release?.cancel();
-    _shakeController.dispose();
     if (_noteDown) {
       final releaseNote = widget.onNoteUp;
       final midi = widget.midi;
@@ -875,119 +953,210 @@ class _PianoKeyState extends State<_PianoKey>
               _pointers.remove(e.pointer);
               _syncNoteState();
             },
-            child: AnimatedBuilder(
-              animation: _shakeOffset,
-              builder: (context, child) => Transform.translate(
-                offset: Offset(
-                  _shakeOffset.value,
-                  widget.active ? 1.5 : 0.0,
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: widget.color,
+                border: Border.all(
+                  color: _focused
+                      ? (widget.sounding
+                            ? palette.primaryForeground
+                            : palette.primary)
+                      : sideBorderColor,
+                  width: _focused ? 2 : 0.7,
                 ),
-                child: child,
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(5),
+                ),
+                boxShadow: black
+                    ? const [
+                        BoxShadow(
+                          color: Color(0x3D000000),
+                          blurRadius: 4.0,
+                          offset: Offset(0, 2.2),
+                        ),
+                      ]
+                    : null,
               ),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 70),
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: widget.color,
-                  border: Border.all(
-                    color: _focused
-                        ? (widget.sounding
-                              ? palette.primaryForeground
-                              : palette.primary)
-                        : sideBorderColor,
-                    width: _focused ? 2 : 0.7,
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(5),
-                  ),
-                  boxShadow: black
-                      ? [
-                          BoxShadow(
-                            color: const Color(0x3D000000),
-                            blurRadius: widget.active ? 1.5 : 4.0,
-                            offset: Offset(0, widget.active ? 0.8 : 2.2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (!_focused)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: widget.active ? 1.0 : (black ? 3.4 : 2.4),
-                        child: ColoredBox(
-                          color: bottomLipColor.withValues(
-                            alpha: black ? 0.55 : 0.45,
-                          ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!_focused)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: black ? 3.4 : 2.4,
+                      child: ColoredBox(
+                        color: bottomLipColor.withValues(
+                          alpha: black ? 0.55 : 0.45,
                         ),
                       ),
-                    if (widget.qwertyLabel != null)
-                      Positioned(
-                        top: 5,
-                        left: 2,
-                        right: 2,
-                        child: ExcludeSemantics(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              widget.qwertyLabel!,
-                              style: TextStyle(
-                                fontSize: black ? 8 : 8.5,
-                                fontWeight: FontWeight.w500,
-                                color: foreground.withValues(
-                                  alpha: highlighted ? 0.85 : 0.48,
-                                ),
+                    ),
+                  if (widget.qwertyLabel != null)
+                    Positioned(
+                      top: 5,
+                      left: 2,
+                      right: 2,
+                      child: ExcludeSemantics(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            widget.qwertyLabel!,
+                            style: TextStyle(
+                              fontSize: black ? 8 : 8.5,
+                              fontWeight: FontWeight.w500,
+                              color: foreground.withValues(
+                                alpha: highlighted ? 0.85 : 0.48,
                               ),
                             ),
                           ),
                         ),
                       ),
-                    if (showNoteCaption)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: ExcludeSemantics(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (highlighted) ...[
-                                  Container(
-                                    width: 4,
-                                    height: 4,
-                                    decoration: BoxDecoration(
-                                      color: foreground,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                ],
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    displayLabel,
-                                    style: TextStyle(
-                                      fontSize: black ? 9 : 10,
-                                      fontWeight: widget.target
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: foreground,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                    ),
+                  if (widget.commandIcon != null)
+                    Align(
+                      alignment: const Alignment(0, 0.42),
+                      child: ExcludeSemantics(
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            color: palette.primaryTint,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: palette.primary.withValues(alpha: 0.35),
+                              width: 0.8,
                             ),
+                          ),
+                          child: Icon(
+                            widget.commandIcon,
+                            size: 11,
+                            color: palette.primary,
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                  if (showNoteCaption)
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: ExcludeSemantics(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (highlighted) ...[
+                                Container(
+                                  width: 4,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: foreground,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                              ],
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  displayLabel,
+                                  style: TextStyle(
+                                    fontSize: black ? 9 : 10,
+                                    fontWeight: widget.target
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: foreground,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MidiCommandHudBanner extends StatelessWidget {
+  const _MidiCommandHudBanner({
+    super.key,
+    required this.palette,
+    required this.modifierNote,
+  });
+
+  final AppPalette palette;
+  final String modifierNote;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      ('C', L10n.cmdRestart),
+      ('D/E', '−/+5 BPM'),
+      ('F', L10n.cmdListenToggle),
+      ('G', L10n.cmdHandCycle),
+      ('A', L10n.cmdLoopToggle),
+      ('B', L10n.cmdMetronomeToggle),
+    ];
+    return ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: palette.surface.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(color: palette.primary.withValues(alpha: 0.4)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x26000000),
+              blurRadius: 12,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.piano_rounded, size: 13, color: palette.primary),
+              const SizedBox(width: 6),
+              Text(
+                L10n.midiCommandOverlayBanner(modifierNote),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.primary,
+                ),
+              ),
+              for (final (keyName, actionText) in items) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.primaryTint,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    '$keyName $actionText',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: palette.text,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),

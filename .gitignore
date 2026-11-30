@@ -71,6 +71,7 @@ macos/Runner/Configs/LocalSigning.xcconfig
 
 # App Store / publisher / release submission materials
 /app_store/
+/website/
 /tool/app_store/
 /scripts/prepare_app_store.sh
 /docs/APP_STORE_LOCALIZATIONS.md
@@ -98,6 +99,7 @@ GEMINI.md
 PROMPTS.md
 *.prompt.md
 /assets/branding/
+/design/
 /scripts/generate_app_icons.sh
 /docs/APP_AUDIT_*.md
 /docs/DESIGN_UPDATE_*.md
@@ -107,7 +109,6 @@ PROMPTS.md
 
 # Optional large SoundFonts & unbundled score files
 /assets/soundfonts/*.sf2
-!/assets/soundfonts/TimGM.sf2
 /musicfiles/*
 !/musicfiles/Fur_Elise_-_Beethoven_-_for_beginner_piano.mxl
 !/musicfiles/Gymnopdie_No._1__Satie.mxl

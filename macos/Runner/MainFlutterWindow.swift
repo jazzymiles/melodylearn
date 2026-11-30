@@ -3,7 +3,7 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   private static let supportedDropExtensions: Set<String> = [
-    "mxl", "musicxml", "xml", "sf2",
+    "mxl", "musicxml", "xml", "mid", "midi", "sf2",
   ]
 
   override func awakeFromNib() {
@@ -15,6 +15,7 @@ class MainFlutterWindow: NSWindow {
     self.contentMinSize = NSSize(width: 800, height: 600)
     self.registerForDraggedTypes([.fileURL])
 
+    MIDIOutput.register(with: flutterViewController.registrar(forPlugin: "MelodyLearnMIDIOutput"))
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()

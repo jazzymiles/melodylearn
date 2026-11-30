@@ -157,8 +157,9 @@ abstract final class AppSpacing {
 }
 
 abstract final class AppRadii {
+  static const inner = 6.0;
   static const control = 8.0;
-  static const surface = 16.0;
+  static const surface = 12.0;
 }
 
 abstract final class AppShadows {

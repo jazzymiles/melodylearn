@@ -125,7 +125,7 @@ class _SightReadingSettingsDialogState
                         const SizedBox(height: 12),
                         LayoutBuilder(
                           builder: (context, c) {
-                            final cols = c.maxWidth >= 560 ? 3 : 1;
+                            final cols = c.maxWidth >= 560 ? 4 : 2;
                             final w = (c.maxWidth - (cols - 1) * 10) / cols;
                             return Wrap(
                               spacing: 10,
@@ -146,6 +146,11 @@ class _SightReadingSettingsDialogState
                                     TrainerPreset.bass,
                                     L10n.presetBassStaff,
                                     L10n.presetBassStaffHint,
+                                  ),
+                                  (
+                                    TrainerPreset.grandStaff,
+                                    L10n.presetGrandStaff,
+                                    L10n.presetGrandStaffHint,
                                   ),
                                 ])
                                   SizedBox(
@@ -262,6 +267,59 @@ class _SightReadingSettingsDialogState
                                             ),
                                           ),
                                         ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(child: Text(L10n.clefGrandStaff)),
+                                    Switch(
+                                      key: const ValueKey(
+                                        'dialog-trainer-grand-staff',
+                                      ),
+                                      value: settings.grandStaff,
+                                      onChanged: trainer.setGrandStaff,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  L10n.trainerModeLabel,
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final (m, label) in [
+                                      (
+                                        TrainerExerciseMode.singleNotes,
+                                        L10n.trainerModeNotes,
+                                      ),
+                                      (
+                                        TrainerExerciseMode.intervals,
+                                        L10n.trainerModeIntervals,
+                                      ),
+                                      (
+                                        TrainerExerciseMode.chords,
+                                        L10n.trainerModeChords,
+                                      ),
+                                    ])
+                                      ChoiceChip(
+                                        key: ValueKey('dialog-mode-${m.name}'),
+                                        label: Text(
+                                          label,
+                                          style: const TextStyle(fontSize: 11.5),
+                                        ),
+                                        selected: settings.exerciseMode == m,
+                                        onSelected: (_) =>
+                                            trainer.setExerciseMode(m),
                                       ),
                                   ],
                                 ),
@@ -408,6 +466,7 @@ class _SightReadingSettingsDialogState
                                         child: CustomPaint(
                                           painter: SightReadingStaffPainter(
                                             clef: activePreviewClef,
+                                            grandStaff: settings.grandStaff,
                                             keySignature: activePreviewKey,
                                             note: previewNote,
                                             lineColor: colors.textMuted,
@@ -463,6 +522,36 @@ class _SightReadingSettingsDialogState
                                   },
                                 ),
                                 const SizedBox(height: 16),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(L10n.trainerAdaptiveMode),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            L10n.trainerAdaptiveCaption,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodySmall,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Switch(
+                                      key: const ValueKey(
+                                        'dialog-trainer-adaptive',
+                                      ),
+                                      value: settings.adaptivePractice,
+                                      onChanged: trainer.setAdaptivePractice,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,

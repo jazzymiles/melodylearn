@@ -35,9 +35,31 @@ target 'MelodyLearn' do
   end
 end
 
+# flutter_midi_command 0.5.4 represents source-only virtual ports as ":<source>".
+# Preserve the empty destination when the macOS plugin connects to such a port.
+def patch_virtual_midi_input(target, sandbox)
+  filename = 'SwiftFlutterMidiCommandPlugin.swift'
+  pod = sandbox.pod_dir(target.name)
+  original = (pod + 'Classes' + filename).read
+  split = 'id.split(separator: ":")'
+  fixed = 'id.split(separator: ":", omittingEmptySubsequences: false)'
+  before, declaration, virtual = original.partition('class ConnectedVirtualDevice ')
+  return if virtual.include?(fixed)
+  raise 'Check the virtual input fix for the updated flutter_midi_command plugin' unless virtual.include?(split)
+
+  license = (pod.parent + 'LICENSE').read
+  contents = "/*\n#{license}\n*/\n" + before + declaration + virtual.sub(split, fixed)
+  generated = sandbox.target_support_files_dir(target.name) + filename
+  generated.write(contents) unless generated.file? && generated.read == contents
+  reference = target.source_build_phase.files_references.find { |item| File.basename(item.path) == filename }
+  reference.source_tree = 'SOURCE_ROOT'
+  reference.path = generated.relative_path_from(sandbox.root).to_s
+end
+
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_macos_build_settings(target)
+    patch_virtual_midi_input(target, installer.sandbox) if target.name == 'flutter_midi_command'
     target.build_configurations.each do |config|
       config.build_settings['EXCLUDED_ARCHS'] = 'x86_64'
       if config.build_settings['MACOSX_DEPLOYMENT_TARGET'].to_f < 12.0

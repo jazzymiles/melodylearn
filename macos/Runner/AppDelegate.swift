@@ -4,9 +4,10 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   private static let supportedExtensions: Set<String> = [
-    "mxl", "musicxml", "xml", "sf2",
+    "mxl", "musicxml", "xml", "mid", "midi", "sf2",
   ]
   private var pendingOpenFilePath: String?
+  private var menuChannel: FlutterMethodChannel?
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
     // Flutter forwards this lifecycle notification to plugins separately, and
@@ -24,24 +25,49 @@ class AppDelegate: FlutterAppDelegate {
       NSApp.applicationIconImage = icon
     }
 
+    configureMenuChannelIfNeeded()
     if let pending = pendingOpenFilePath {
-      pendingOpenFilePath = nil
       DispatchQueue.main.async { [weak self] in
         self?.sendOpenFileToFlutter(pending)
       }
     }
   }
 
-  private func sendOpenFileToFlutter(_ path: String) {
-    guard let controller = mainFlutterWindow?.contentViewController as? FlutterViewController else {
-      pendingOpenFilePath = path
+  private func configureMenuChannelIfNeeded() {
+    guard menuChannel == nil,
+          let controller = mainFlutterWindow?.contentViewController as? FlutterViewController else {
       return
     }
     let channel = FlutterMethodChannel(
       name: "melodylearn/menu",
       binaryMessenger: controller.engine.binaryMessenger
     )
-    channel.invokeMethod("openFile", arguments: path)
+    channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "consumePendingOpenFile" {
+        let pending = self?.pendingOpenFilePath
+        self?.pendingOpenFilePath = nil
+        result(pending)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    menuChannel = channel
+  }
+
+  private func sendOpenFileToFlutter(_ path: String) {
+    pendingOpenFilePath = path
+    configureMenuChannelIfNeeded()
+    guard let channel = menuChannel else {
+      return
+    }
+    channel.invokeMethod("openFile", arguments: path) { [weak self] response in
+      if response is FlutterError || (response as? NSObject) == FlutterMethodNotImplemented {
+        return
+      }
+      if self?.pendingOpenFilePath == path {
+        self?.pendingOpenFilePath = nil
+      }
+    }
   }
 
   override func application(_ sender: NSApplication, openFiles filenames: [String]) {
@@ -64,6 +90,37 @@ class AppDelegate: FlutterAppDelegate {
       binaryMessenger: controller.engine.binaryMessenger
     )
     channel.invokeMethod("openSettings", arguments: nil)
+  }
+
+  @IBAction func openAbout(_ sender: Any?) {
+    let credits = NSMutableAttributedString()
+    if let notices = Bundle.main.url(forResource: "ThirdPartyNotices", withExtension: "txt") {
+      let title = Bundle.main.localizedString(
+        forKey: "ThirdPartyNotices", value: "Credits and licenses", table: "MainMenu"
+      )
+      credits.append(NSAttributedString(string: title, attributes: [.link: notices]))
+    }
+    credits.append(NSAttributedString(string: """
+
+
+      Erik Satie · Mutopia Project
+      Gymnopédie No. 1 — Evin Robertson
+      Gnossienne No. 1 — Knute Snortum
+
+      Ludwig van Beethoven
+      Für Elise — Ed Muirhead (Dundee Piano)
+
+      FluidR3 GM — Frank Wen
+      Bravura, Petaluma — Steinberg
+      Material Icons — Google
+      """))
+    let alignment = NSMutableParagraphStyle()
+    alignment.alignment = .center
+    credits.addAttributes(
+      [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .paragraphStyle: alignment],
+      range: NSRange(location: 0, length: credits.length)
+    )
+    NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

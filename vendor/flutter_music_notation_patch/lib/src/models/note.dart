@@ -43,6 +43,7 @@ class Note {
   final bool tieStart;
   final bool tieStop;
   final List<BeamMark> beams;
+  final String? fingering;
 
   const Note({
     required this.pitch,
@@ -54,6 +55,7 @@ class Note {
     this.tieStart = false,
     this.tieStop = false,
     this.beams = const [],
+    this.fingering,
   }) : assert(velocity >= 0 && velocity <= 127, 'Velocity must be 0-127');
 
   /// The beat position where this note ends
@@ -70,6 +72,7 @@ class Note {
     bool? tieStart,
     bool? tieStop,
     List<BeamMark>? beams,
+    String? fingering,
   }) {
     return Note(
       pitch: pitch ?? this.pitch,
@@ -81,6 +84,7 @@ class Note {
       tieStart: tieStart ?? this.tieStart,
       tieStop: tieStop ?? this.tieStop,
       beams: beams ?? this.beams,
+      fingering: fingering ?? this.fingering,
     );
   }
 
@@ -96,6 +100,7 @@ class Note {
           voice == other.voice &&
           tieStart == other.tieStart &&
           tieStop == other.tieStop &&
+          fingering == other.fingering &&
           _listsEqual(beams, other.beams);
 
   @override
@@ -108,6 +113,7 @@ class Note {
     voice,
     tieStart,
     tieStop,
+    fingering,
     Object.hashAll(beams),
   );
 

@@ -23,6 +23,8 @@ class BarlineRenderer {
       BarlineType type,
       ) {
     switch (type) {
+      case BarlineType.none:
+        return;
       case BarlineType.single:
         _drawSingleBarline(canvas, x, topY, bottomY);
         break;

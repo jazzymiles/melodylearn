@@ -78,7 +78,7 @@ void main() {
   });
 
   testWidgets(
-    'score view hides grace notes from stems/targets, hides pickup 0 label, and only marks final measure barline',
+    'score engraves slashed grace notes independently of targets and preserves pickup and barlines',
     (tester) async {
       final piece = parseXml(
         scoreXml('''
@@ -115,13 +115,18 @@ void main() {
       }
 
       final page1 = await pumpAt(0);
-      expect(page1.measureLabels, ['', '1']);
+      expect(page1.measureLabels, ['', '1', '2']);
       expect(page1.trebleMeasures.first.notes.map((n) => n.pitch.midiNumber), [60]);
+      final grace = page1.trebleMeasures.first.graceNotes[0]!.single;
+      expect(grace.notes.single.pitch.midiNumber, 62);
+      expect(grace.slash, isTrue);
+      expect(page1.bassMeasures.first.graceNotes, isEmpty);
       expect(page1.activeTrebleNotes.map((n) => n.pitch.midiNumber), [60]);
-      expect(page1.trebleMeasures.last.endBarline, notation.BarlineType.single);
+      expect(page1.trebleMeasures[1].endBarline, notation.BarlineType.single);
+      expect(page1.trebleMeasures.last.endBarline, notation.BarlineType.final_);
 
       final page2 = await pumpAt(2);
-      expect(page2.measureLabels, ['2']);
+      expect(page2.activeTrebleNotes.map((n) => n.pitch.midiNumber), [67]);
       expect(page2.trebleMeasures.last.endBarline, notation.BarlineType.final_);
     },
   );

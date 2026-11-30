@@ -1,0 +1,6 @@
+Gymnopédie No. 1 — Erik Satie (1888)
+Typeset by Evin Robertson for the Mutopia Project. The typesetter placed this edition in the public domain. Its source is the Dover edition.
+
+The LilyPond edition was converted to compressed MusicXML for Easy Melody Learn.
+Mutopia edition of 14 December 2014, number 37.
+https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37

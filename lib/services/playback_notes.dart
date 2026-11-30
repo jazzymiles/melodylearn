@@ -7,8 +7,18 @@ class PlaybackNotes {
   final void Function(int midi) onNoteOn;
   final void Function(int midi) onNoteOff;
   final Map<int, Set<Timer>> _timers = {};
+  final Set<Timer> _pendingAttacks = {};
 
-  void play(int midi, Duration duration) {
+  void play(int midi, Duration duration, {Duration delay = Duration.zero}) {
+    if (delay > Duration.zero) {
+      late final Timer attack;
+      attack = Timer(delay, () {
+        _pendingAttacks.remove(attack);
+        play(midi, duration);
+      });
+      _pendingAttacks.add(attack);
+      return;
+    }
     final lifetimes = _timers.putIfAbsent(midi, () => <Timer>{});
     if (lifetimes.isNotEmpty) {
       // Retrigger the attack, but retain an overlapping voice's longer hold.
@@ -27,6 +37,10 @@ class PlaybackNotes {
   }
 
   void cancelAll() {
+    for (final attack in _pendingAttacks) {
+      attack.cancel();
+    }
+    _pendingAttacks.clear();
     for (final lifetimes in _timers.values) {
       for (final timer in lifetimes) {
         timer.cancel();

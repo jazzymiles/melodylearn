@@ -5,7 +5,9 @@ import '../../app/accessible_icon_button.dart';
 import '../../app/design_tokens.dart';
 import '../../app/l10n.dart';
 import '../../app/studio_preferences.dart';
-import '../../models/piece.dart';
+import '../../models/music_helpers.dart';
+import '../../services/soundfont_service.dart';
+import '../../services/studio_storage.dart';
 import '../practice/practice_controller.dart';
 
 enum StudioSettingsSection { sound, midi, appearance }
@@ -15,14 +17,18 @@ Future<void> showStudioSettings(
   required PracticeController controller,
   StudioSettingsSection section = StudioSettingsSection.sound,
 }) async {
-  if (controller.mode == PracticeMode.play && !controller.playbackPaused) {
-    controller.togglePlayback();
+  controller.pauseActivePracticeTimers();
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _StudioSettingsDialog(
+        controller: controller,
+        initialSection: section,
+      ),
+    );
+  } finally {
+    if (controller.mounted) controller.cancelMidiLearning();
   }
-  await showDialog<void>(
-    context: context,
-    builder: (context) =>
-        _StudioSettingsDialog(controller: controller, initialSection: section),
-  );
 }
 
 class _StudioSettingsDialog extends StatefulWidget {
@@ -270,7 +276,7 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             border: Border.all(color: colors.border),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadii.surface),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,7 +288,7 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
                     height: 43,
                     decoration: BoxDecoration(
                       color: colors.primaryTint,
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(AppRadii.control),
                     ),
                     child: Icon(
                       Icons.piano_outlined,
@@ -329,6 +335,37 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
         Text(
           L10n.externalSoundLibraries,
           style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 20),
+        Text(
+          L10n.instrumentPreset,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            for (final program in SoundfontService.curatedPrograms)
+              ChoiceChip(
+                key: ValueKey('settings-preset-$program'),
+                label: Text(
+                  L10n.gmPresetName(program),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                selected: controller.selectedInstrumentProgram == program,
+                selectedColor: colors.primaryTint,
+                backgroundColor: colors.controlFill,
+                side: BorderSide(
+                  color: controller.selectedInstrumentProgram == program
+                      ? colors.primary
+                      : colors.border,
+                ),
+                onSelected: controller.soundfontEnabled
+                    ? (_) => controller.setInstrumentProgram(program)
+                    : null,
+              ),
+          ],
         ),
         const SizedBox(height: 16),
         _status(context, status, error: error, loading: loading),
@@ -433,6 +470,14 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
           const SizedBox(height: 16),
           _status(context, status, error: true),
         ],
+        const SizedBox(height: 20),
+        _sectionTitle(context, L10n.midiOutput),
+        Text(
+          controller.midiOutputAvailable
+              ? L10n.dawInputHint
+              : L10n.midiOutputUnavailable,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
         const SizedBox(height: 24),
         const Divider(height: 1),
         const SizedBox(height: 20),
@@ -476,6 +521,127 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
             ],
           ),
         ],
+        const SizedBox(height: 24),
+        const Divider(height: 1),
+        const SizedBox(height: 20),
+        _sectionTitle(context, L10n.handsFreeMidi),
+        _settingSwitch(
+          context,
+          label: L10n.midiCommandKey,
+          caption: L10n.midiCommandKeyHint(
+            sharpNoteName(controller.effectiveMidiCommandKey),
+          ),
+          value: controller.midiCommandKeyEnabled,
+          onChanged: controller.setMidiCommandKeyEnabled,
+          settingKey: 'settings-midi-command-key',
+        ),
+        if (controller.midiCommandKeyEnabled) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.primaryTint,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  sharpNoteName(controller.effectiveMidiCommandKey),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+              OutlinedButton(
+                key: const ValueKey('settings-midi-pick-key'),
+                onPressed: controller.learningMidiCommandKey
+                    ? controller.cancelMidiLearning
+                    : controller.startLearningMidiCommandKey,
+                child: Text(
+                  controller.learningMidiCommandKey
+                      ? L10n.midiPressAnyKey
+                      : L10n.midiPickKey,
+                ),
+              ),
+              if (controller.customMidiCommandKey != null)
+                TextButton(
+                  key: const ValueKey('settings-midi-reset-key'),
+                  onPressed: controller.resetMidiCommandKeyToAuto,
+                  child: Text(L10n.midiResetAutoKey),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 20),
+        Text(
+          L10n.midiControllerShortcuts,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        for (final (action, label) in [
+          (MidiTransportAction.restart, L10n.cmdRestart),
+          (MidiTransportAction.toggleListen, L10n.cmdListenToggle),
+          (MidiTransportAction.slower, L10n.cmdSlower),
+          (MidiTransportAction.faster, L10n.cmdFaster),
+          (MidiTransportAction.cycleHand, L10n.cmdHandCycle),
+          (MidiTransportAction.toggleLoop, L10n.cmdLoopToggle),
+          (MidiTransportAction.toggleMetronome, L10n.cmdMetronomeToggle),
+        ])
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (controller.midiCcBindings.containsKey(action))
+                  AccessibleIconButton(
+                    key: ValueKey('settings-midi-cc-clear-${action.name}'),
+                    tooltip: L10n.midiClearBinding,
+                    onPressed: () => controller.clearMidiCcBinding(action),
+                    icon: const Icon(Icons.close_rounded, size: 15),
+                  ),
+                OutlinedButton(
+                  key: ValueKey('settings-midi-cc-${action.name}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    backgroundColor: controller.learningMidiCcAction == action
+                        ? colors.primaryTint
+                        : null,
+                  ),
+                  onPressed: controller.learningMidiCcAction == action
+                      ? controller.cancelMidiLearning
+                      : () => controller.startLearningMidiCc(action),
+                  child: Text(
+                    controller.learningMidiCcAction == action
+                        ? L10n.midiLearnListening
+                        : controller.midiCcBindings.containsKey(action)
+                        ? 'CC ${controller.midiCcBindings[action]}'
+                        : L10n.midiLearnAssign,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -515,6 +681,64 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
           value: preferences.keyboardVisible,
           onChanged: preferences.setKeyboardVisible,
           settingKey: 'settings-keyboard',
+        ),
+        const SizedBox(height: 22),
+        Text(
+          L10n.scoreDisplayHeader,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            for (final (idx, mode, label) in [
+              (0, ScoreViewMode.singleLine, L10n.scoreSingleLine),
+              (1, ScoreViewMode.sheet, L10n.scoreMultiLine),
+              (2, ScoreViewMode.off, L10n.scoreHidden),
+            ]) ...[
+              if (idx > 0) const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  selected: preferences.scoreViewMode == mode,
+                  child: OutlinedButton(
+                    key: ValueKey('settings-score-mode-${mode.name}'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: preferences.scoreViewMode == mode
+                          ? AppPalette.of(context).primary
+                          : AppPalette.of(context).textMuted,
+                      backgroundColor: preferences.scoreViewMode == mode
+                          ? AppPalette.of(context).primaryTint
+                          : Colors.transparent,
+                      side: BorderSide(
+                        color: preferences.scoreViewMode == mode
+                            ? AppPalette.of(context).primary
+                            : AppPalette.of(context).border,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
+                      textStyle: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () => preferences.setScoreViewMode(mode),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 22),
+        _settingSwitch(
+          context,
+          label: L10n.pianoRollView,
+          caption: L10n.pianoRollCaption,
+          value: preferences.pianoRollVisible,
+          onChanged: preferences.setPianoRollVisible,
+          settingKey: 'settings-piano-roll',
         ),
       ],
     );

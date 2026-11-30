@@ -23,6 +23,8 @@
 				<string>mxl</string>
 				<string>musicxml</string>
 				<string>xml</string>
+				<string>mid</string>
+				<string>midi</string>
 			</array>
 			<key>CFBundleTypeName</key>
 			<string>MusicXML Score</string>

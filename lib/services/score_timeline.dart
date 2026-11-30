@@ -4,10 +4,16 @@ import '../models/piece.dart';
 
 /// Expands barline repeats into playback time while keeping source engraving intact.
 class ScoreTimeline {
-  ScoreTimeline(this.events, this.tempos, this.totalTicks);
+  ScoreTimeline(
+    this.events,
+    this.tempos,
+    this.totalTicks,
+    this.gracesByStepTick,
+  );
   final List<PracticeEvent> events;
   final List<TempoChange> tempos;
   final int totalTicks;
+  final Map<int, List<PlaybackGrace>> gracesByStepTick;
 
   static List<int> measureOrder(List<ScoreMeasure> measures) {
     final stack = <int>[];
@@ -55,6 +61,7 @@ class ScoreTimeline {
   ) {
     final order = measureOrder(measures);
     final attacks = <_Attack>[];
+    final graces = <PlaybackGrace>[];
     final ties = <(int, String, int), _Attack>{};
     final tempos = <TempoChange>[];
     var tick = 0;
@@ -64,6 +71,17 @@ class ScoreTimeline {
       ..sort((a, b) => a.tick.compareTo(b.tick));
     for (final measureIndex in order) {
       final measure = measures[measureIndex];
+      final shift = tick - measure.startTick;
+      for (final grace in measure.playbackGraces) {
+        final end = grace.endTick + shift;
+        if (end > 0) {
+          graces.add((
+            tick: math.max(0, grace.tick + shift),
+            endTick: end,
+            note: grace.note,
+          ));
+        }
+      }
       // A backward jump restores the section's original tempo. Forward jumps
       // over an ending retain the played tempo, ignoring markings in that ending.
       final restarting =
@@ -130,7 +148,20 @@ class ScoreTimeline {
         measureIndex: notes.first.measureIndex,
       );
     }).toList()..sort((a, b) => a.tick.compareTo(b.tick));
-    return ScoreTimeline(events, tempos, tick);
+    // Assign each ornament to the playback step that spans its sounding onset.
+    // Tick zero also covers an opening rest before the first practice attack.
+    final gracesByStepTick = <int, List<PlaybackGrace>>{};
+    graces.sort((a, b) => a.tick.compareTo(b.tick));
+    var nextEvent = 0;
+    var stepTick = 0;
+    for (final grace in graces) {
+      while (nextEvent < events.length &&
+          events[nextEvent].tick <= grace.tick) {
+        stepTick = events[nextEvent++].tick;
+      }
+      gracesByStepTick.putIfAbsent(stepTick, () => []).add(grace);
+    }
+    return ScoreTimeline(events, tempos, tick, gracesByStepTick);
   }
 }
 

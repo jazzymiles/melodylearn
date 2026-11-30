@@ -5,50 +5,55 @@ import '../models/pitch.dart';
 import '../geometry/staff_units.dart';
 import 'glyph_provider.dart';
 
-/// Renders accidental symbols (sharp, flat, natural, etc.)
+/// Renders SMuFL Bravura accidental symbols aligned to the notehead's staff line.
 class AccidentalRenderer {
   final double staffSpaceSize;
   final Color color;
+  final Color activeColor;
 
   const AccidentalRenderer({
     required this.staffSpaceSize,
     this.color = Colors.black,
+    this.activeColor = Colors.green,
   });
 
-  /// Paint an accidental to the left of a note
   void paint(
-      Canvas canvas,
-      Offset noteheadCenter,
-      Accidental accidental,
-      ) {
-    final size = StaffUnits.accidentalHeight.toPixels(staffSpaceSize);
-    final glyph = GlyphProvider.getGlyph(
-      GlyphProvider.getAccidentalGlyph(accidental),
-      size,
-      color: color,
-    );
-
-    // Position accidental to the left of notehead
+    Canvas canvas,
+    Offset noteheadCenter,
+    Accidental accidental, {
+    bool isActive = false,
+    double extraLeftOffset = 0.0,
+  }) {
+    final codepoint = GlyphProvider.getAccidentalGlyph(accidental);
+    final glyphWidth = GlyphProvider.measureSmuflGlyph(
+      codepoint,
+      staffSpaceSize,
+    ).width;
     final noteheadWidth = StaffUnits.noteheadWidth.toPixels(staffSpaceSize);
     final padding = StaffUnits.accidentalPadding.toPixels(staffSpaceSize);
+    final x =
+        noteheadCenter.dx -
+        noteheadWidth / 2 -
+        padding -
+        glyphWidth -
+        extraLeftOffset;
 
-    final x = noteheadCenter.dx - noteheadWidth / 2 - padding - glyph.width;
-    final y = noteheadCenter.dy - glyph.height / 2;
-
-    glyph.paint(canvas, Offset(x, y));
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      codepoint,
+      staffSpaceSize,
+      Offset(x, noteheadCenter.dy),
+      color: isActive ? activeColor : color,
+    );
   }
 
-  /// Calculate the width an accidental will occupy
-  /// (useful for spacing calculations)
   double getWidth(Accidental accidental) {
-    final size = StaffUnits.accidentalHeight.toPixels(staffSpaceSize);
-    final glyph = GlyphProvider.getGlyph(
-      GlyphProvider.getAccidentalGlyph(accidental),
-      size,
-      color: color,
-    );
-
+    final codepoint = GlyphProvider.getAccidentalGlyph(accidental);
+    final glyphWidth = GlyphProvider.measureSmuflGlyph(
+      codepoint,
+      staffSpaceSize,
+    ).width;
     final padding = StaffUnits.accidentalPadding.toPixels(staffSpaceSize);
-    return glyph.width + padding;
+    return glyphWidth + padding;
   }
 }

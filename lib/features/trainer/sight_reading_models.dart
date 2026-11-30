@@ -144,7 +144,9 @@ String _germanName(TrainerNoteLetter letter, int accidental) {
   return base;
 }
 
-enum TrainerPreset { firstNotes, treble, bass }
+enum TrainerPreset { firstNotes, treble, bass, grandStaff }
+
+enum TrainerExerciseMode { singleNotes, intervals, chords }
 
 enum TrainerValidationMode { anyOctave, exact, calibratedRange }
 
@@ -182,18 +184,52 @@ class TrainerPitch {
   int get hashCode => Object.hash(letter, octave, accidental);
 }
 
+class TrainerVoicedNote {
+  const TrainerVoicedNote({
+    required this.pitch,
+    required this.staffPosition,
+    required this.clef,
+  });
+
+  final TrainerPitch pitch;
+  final int staffPosition;
+  final TrainerClef clef;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TrainerVoicedNote &&
+      other.pitch == pitch &&
+      other.staffPosition == staffPosition &&
+      other.clef == clef;
+
+  @override
+  int get hashCode => Object.hash(pitch, staffPosition, clef);
+}
+
 class TrainerQuizNote {
   const TrainerQuizNote({
     required this.pitch,
     required this.staffPosition,
     required this.clef,
     required this.keySignature,
+    this.extraNotes = const [],
   });
 
   final TrainerPitch pitch;
   final int staffPosition;
   final TrainerClef clef;
   final int keySignature;
+  final List<TrainerVoicedNote> extraNotes;
+
+  bool get isPolyphonic => extraNotes.isNotEmpty;
+
+  List<TrainerVoicedNote> get allNotes => [
+    TrainerVoicedNote(pitch: pitch, staffPosition: staffPosition, clef: clef),
+    ...extraNotes,
+  ];
+
+  String displaySummary(TrainerNotation notation) =>
+      allNotes.map((n) => n.pitch.displayName(notation)).join(' + ');
 
   @override
   bool operator ==(Object other) =>
@@ -201,10 +237,28 @@ class TrainerQuizNote {
       other.pitch == pitch &&
       other.staffPosition == staffPosition &&
       other.clef == clef &&
-      other.keySignature == keySignature;
+      other.keySignature == keySignature &&
+      _sameExtra(extraNotes, other.extraNotes);
+
+  static bool _sameExtra(
+    List<TrainerVoicedNote> a,
+    List<TrainerVoicedNote> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => Object.hash(pitch, staffPosition, clef, keySignature);
+  int get hashCode => Object.hash(
+    pitch,
+    staffPosition,
+    clef,
+    keySignature,
+    Object.hashAll(extraNotes),
+  );
 }
 
 class TrainerSettings {
@@ -218,8 +272,15 @@ class TrainerSettings {
     required this.upperStaffRange,
     required this.advanceDelayMs,
     this.autoAdvance = true,
+    this.grandStaff = false,
+    this.exerciseMode = TrainerExerciseMode.singleNotes,
+    this.adaptivePractice = true,
     TrainerPreset? preset,
-  }) : clefs = _uniqueSelection(clefs ?? [clef]),
+  }) : clefs = _uniqueSelection(
+         grandStaff
+             ? const [TrainerClef.treble, TrainerClef.bass]
+             : (clefs ?? [clef]),
+       ),
        keySignatures = _uniqueSelection(keySignatures ?? [keySignature]),
        _preset = preset;
 
@@ -241,11 +302,25 @@ class TrainerSettings {
   final int upperStaffRange;
   final int advanceDelayMs;
   final bool autoAdvance;
+  final bool grandStaff;
+  final TrainerExerciseMode exerciseMode;
+  final bool adaptivePractice;
   final TrainerPreset? _preset;
 
   TrainerPreset? get preset {
     final selected = _preset;
     if (selected == null) return null;
+    if (exerciseMode != TrainerExerciseMode.singleNotes) return null;
+    if (selected == TrainerPreset.grandStaff) {
+      return grandStaff &&
+              keySignatures.length == 1 &&
+              keySignature == 0 &&
+              lowerStaffRange == 0 &&
+              upperStaffRange == 0
+          ? TrainerPreset.grandStaff
+          : null;
+    }
+    if (grandStaff) return null;
     final expectedClef = selected == TrainerPreset.bass
         ? TrainerClef.bass
         : TrainerClef.treble;
@@ -275,7 +350,16 @@ class TrainerSettings {
       );
 
   TrainerSettings withPreset(TrainerPreset target) => TrainerSettings(
-    clef: target == TrainerPreset.bass ? TrainerClef.bass : TrainerClef.treble,
+    clefs: target == TrainerPreset.grandStaff
+        ? const [TrainerClef.treble, TrainerClef.bass]
+        : [
+            target == TrainerPreset.bass
+                ? TrainerClef.bass
+                : TrainerClef.treble,
+          ],
+    grandStaff: target == TrainerPreset.grandStaff,
+    exerciseMode: TrainerExerciseMode.singleNotes,
+    adaptivePractice: adaptivePractice,
     keySignature: 0,
     notation: notation,
     lowerStaffRange: 0,
@@ -295,16 +379,24 @@ class TrainerSettings {
     int? upperStaffRange,
     int? advanceDelayMs,
     bool? autoAdvance,
+    bool? grandStaff,
+    TrainerExerciseMode? exerciseMode,
+    bool? adaptivePractice,
   }) {
+    final nextGrand = grandStaff ?? this.grandStaff;
     final customExercise =
         clef != null ||
         clefs != null ||
+        grandStaff != null ||
+        exerciseMode != null ||
         keySignature != null ||
         keySignatures != null ||
         lowerStaffRange != null ||
         upperStaffRange != null;
     return TrainerSettings(
-      clefs: clefs ?? (clef == null ? this.clefs : [clef]),
+      clefs: nextGrand
+          ? const [TrainerClef.treble, TrainerClef.bass]
+          : (clefs ?? (clef == null ? this.clefs : [clef])),
       keySignatures:
           keySignatures ??
           (keySignature == null ? this.keySignatures : [keySignature]),
@@ -313,6 +405,9 @@ class TrainerSettings {
       upperStaffRange: upperStaffRange ?? this.upperStaffRange,
       advanceDelayMs: advanceDelayMs ?? this.advanceDelayMs,
       autoAdvance: autoAdvance ?? this.autoAdvance,
+      grandStaff: nextGrand,
+      exerciseMode: exerciseMode ?? this.exerciseMode,
+      adaptivePractice: adaptivePractice ?? this.adaptivePractice,
       preset: customExercise ? null : preset,
     );
   }
@@ -466,6 +561,7 @@ TrainerQuizNote? generateTrainerQuizNote(
   int? minMidiNote,
   int? maxMidiNote,
   TrainerQuizNote? previous,
+  Map<(TrainerClef, int), double>? adaptiveWeights,
 }) {
   final lowMidi = max(21, minMidiNote ?? 21);
   final highMidi = min(108, maxMidiNote ?? 108);
@@ -473,32 +569,167 @@ TrainerQuizNote? generateTrainerQuizNote(
 
   final minPos = settings.minStaffPosition;
   final maxPos = settings.maxStaffPosition;
+  final activeClefs = settings.grandStaff
+      ? const [TrainerClef.treble, TrainerClef.bass]
+      : settings.clefs;
   final candidates = <TrainerQuizNote>[];
-  for (final clef in settings.clefs) {
-    for (final key in settings.keySignatures) {
-      for (var pos = minPos; pos <= maxPos; pos++) {
-        final pitch = pitchForStaffPosition(clef, key, pos);
-        if (pitch.midiNumber >= lowMidi && pitch.midiNumber <= highMidi) {
-          candidates.add(
-            TrainerQuizNote(
-              pitch: pitch,
-              staffPosition: pos,
-              clef: clef,
-              keySignature: key,
-            ),
-          );
+
+  bool inMidiBounds(TrainerPitch p) =>
+      p.midiNumber >= lowMidi && p.midiNumber <= highMidi;
+
+  switch (settings.exerciseMode) {
+    case TrainerExerciseMode.singleNotes:
+      for (final clef in activeClefs) {
+        for (final key in settings.keySignatures) {
+          for (var pos = minPos; pos <= maxPos; pos++) {
+            final pitch = pitchForStaffPosition(clef, key, pos);
+            if (inMidiBounds(pitch)) {
+              candidates.add(
+                TrainerQuizNote(
+                  pitch: pitch,
+                  staffPosition: pos,
+                  clef: clef,
+                  keySignature: key,
+                ),
+              );
+            }
+          }
         }
       }
-    }
+    case TrainerExerciseMode.intervals:
+      const steps = [1, 2, 3, 4, 5, 7];
+      for (final key in settings.keySignatures) {
+        for (final clef in activeClefs) {
+          for (var pos = minPos; pos <= maxPos; pos++) {
+            final lower = pitchForStaffPosition(clef, key, pos);
+            if (!inMidiBounds(lower)) continue;
+            for (final step in steps) {
+              final upperPos = pos + step;
+              if (upperPos > maxPos) continue;
+              final upper = pitchForStaffPosition(clef, key, upperPos);
+              if (!inMidiBounds(upper) || upper.midiNumber <= lower.midiNumber) {
+                continue;
+              }
+              candidates.add(
+                TrainerQuizNote(
+                  pitch: lower,
+                  staffPosition: pos,
+                  clef: clef,
+                  keySignature: key,
+                  extraNotes: [
+                    TrainerVoicedNote(
+                      pitch: upper,
+                      staffPosition: upperPos,
+                      clef: clef,
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+        }
+        // Two-staff intervals in Grand Staff mode!
+        if (settings.grandStaff) {
+          for (var bassPos = max(0, minPos); bassPos <= min(8, maxPos); bassPos += 2) {
+            final bassPitch = pitchForStaffPosition(TrainerClef.bass, key, bassPos);
+            if (!inMidiBounds(bassPitch)) continue;
+            for (var trebPos = max(0, minPos); trebPos <= min(8, maxPos); trebPos += 2) {
+              final trebPitch = pitchForStaffPosition(
+                TrainerClef.treble,
+                key,
+                trebPos,
+              );
+              if (!inMidiBounds(trebPitch) ||
+                  trebPitch.midiNumber <= bassPitch.midiNumber) {
+                continue;
+              }
+              candidates.add(
+                TrainerQuizNote(
+                  pitch: bassPitch,
+                  staffPosition: bassPos,
+                  clef: TrainerClef.bass,
+                  keySignature: key,
+                  extraNotes: [
+                    TrainerVoicedNote(
+                      pitch: trebPitch,
+                      staffPosition: trebPos,
+                      clef: TrainerClef.treble,
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+        }
+      }
+    case TrainerExerciseMode.chords:
+      const triadShapes = [
+        (2, 4), // root triad (1-3-5)
+        (2, 5), // first inversion (6)
+        (3, 5), // second inversion (6/4)
+      ];
+      for (final key in settings.keySignatures) {
+        for (final clef in activeClefs) {
+          for (var pos = minPos; pos <= maxPos; pos++) {
+            final n1 = pitchForStaffPosition(clef, key, pos);
+            if (!inMidiBounds(n1)) continue;
+            for (final (s2, s3) in triadShapes) {
+              final p2 = pos + s2;
+              final p3 = pos + s3;
+              if (p3 > maxPos) continue;
+              final n2 = pitchForStaffPosition(clef, key, p2);
+              final n3 = pitchForStaffPosition(clef, key, p3);
+              if (!inMidiBounds(n2) || !inMidiBounds(n3)) continue;
+              if (n1.midiNumber >= n2.midiNumber ||
+                  n2.midiNumber >= n3.midiNumber) {
+                continue;
+              }
+              candidates.add(
+                TrainerQuizNote(
+                  pitch: n1,
+                  staffPosition: pos,
+                  clef: clef,
+                  keySignature: key,
+                  extraNotes: [
+                    TrainerVoicedNote(pitch: n2, staffPosition: p2, clef: clef),
+                    TrainerVoicedNote(pitch: n3, staffPosition: p3, clef: clef),
+                  ],
+                ),
+              );
+            }
+          }
+        }
+      }
   }
+
   if (candidates.isEmpty) return null;
-  if (previous != null && candidates.length > 1) {
-    final filtered = candidates.where((n) => n != previous).toList();
-    if (filtered.isNotEmpty) {
-      return filtered[random.nextInt(filtered.length)];
-    }
+  final pool = (previous != null && candidates.length > 1)
+      ? candidates.where((n) => n != previous).toList()
+      : candidates;
+  final activePool = pool.isNotEmpty ? pool : candidates;
+
+  if (!settings.adaptivePractice ||
+      adaptiveWeights == null ||
+      adaptiveWeights.isEmpty) {
+    return activePool[random.nextInt(activePool.length)];
   }
-  return candidates[random.nextInt(candidates.length)];
+
+  var totalWeight = 0.0;
+  final weights = <double>[];
+  for (final cand in activePool) {
+    var w = 1.0;
+    for (final v in cand.allNotes) {
+      w = max(w, adaptiveWeights[(v.clef, v.staffPosition)] ?? 1.0);
+    }
+    weights.add(w);
+    totalWeight += w;
+  }
+  var roll = random.nextDouble() * totalWeight;
+  for (var i = 0; i < activePool.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) return activePool[i];
+  }
+  return activePool.last;
 }
 
 class TrainerKeySignatureDef {

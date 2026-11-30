@@ -3,7 +3,7 @@ import '../models/pitch.dart';
 import '../models/duration.dart';
 import '../models/notation_style.dart';
 
-/// Provides SMuFL-compliant music glyphs from multiple notation fonts.
+/// Provides SMuFL-compliant music glyphs and leak-free baseline painting.
 class GlyphProvider {
   static const String bravura = 'Bravura';
   static const String petaluma = 'Petaluma';
@@ -11,6 +11,8 @@ class GlyphProvider {
 
   /// The active notation style (default: Bravura)
   static NotationStyle currentStyle = NotationStyle.bravura;
+
+  static final Map<(NotationStyle, String, int), Size> _metricCache = {};
 
   // Clefs
   static const trebleClef = '\uE050';
@@ -54,25 +56,14 @@ class GlyphProvider {
   static const flag64thUp = '\uE246';
   static const flag64thDown = '\uE247';
 
-  /// Decide which font to use for a glyph
-  static String _fontForGlyph(String codepoint) {
-    // Always use Petaluma for accidentals when mixing
-    const petalumaAccidentals = {sharp, flat, natural, doubleSharp, doubleFlat};
-
-    if (petalumaAccidentals.contains(codepoint)) {
-      return petaluma;
-    }
-
-    // Otherwise, base on the active style
-    switch (currentStyle) {
-      case NotationStyle.bravura:
-        return bravura;
-      case NotationStyle.petaluma:
-        return petaluma;
-    }
+  static String _fontForGlyph(String _) {
+    return switch (currentStyle) {
+      NotationStyle.bravura => bravura,
+      NotationStyle.petaluma => petaluma,
+    };
   }
 
-  /// Get a TextPainter for a music symbol
+  /// Get a laid-out [TextPainter] for [codepoint]. Callers must `.dispose()` it.
   static TextPainter getGlyph(
     String codepoint,
     double size, {
@@ -85,6 +76,7 @@ class GlyphProvider {
         style: TextStyle(
           fontFamily: font,
           fontSize: size,
+          fontWeight: FontWeight.w400,
           color: color,
           package: packageName,
         ),
@@ -93,7 +85,52 @@ class GlyphProvider {
     )..layout();
   }
 
-  /// Utility getters for accidentals, rests, flags
+  /// Paints a SMuFL glyph at `fontSize = staffSpaceSize * 4 * scale`, aligning
+  /// the font's alphabetic baseline (`y = 0` in SMuFL) to `anchor.dy`, and
+  /// immediately disposes the temporary [TextPainter].
+  static Size paintSmuflGlyph(
+    Canvas canvas,
+    String codepoint,
+    double staffSpaceSize,
+    Offset anchor, {
+    Color color = Colors.black,
+    double scale = 1.0,
+    bool centerHorizontally = false,
+  }) {
+    final tp = getGlyph(
+      codepoint,
+      staffSpaceSize * 4.0 * scale,
+      color: color,
+    );
+    final baseline = tp.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    final dx = centerHorizontally ? anchor.dx - tp.width / 2 : anchor.dx;
+    tp.paint(canvas, Offset(dx, anchor.dy - baseline));
+    final size = tp.size;
+    tp.dispose();
+    return size;
+  }
+
+  /// Measures a SMuFL glyph at `fontSize = staffSpaceSize * 4 * scale` with
+  /// memoization and immediate [TextPainter] disposal.
+  static Size measureSmuflGlyph(
+    String codepoint,
+    double staffSpaceSize, {
+    double scale = 1.0,
+  }) {
+    final quantized = (staffSpaceSize * scale * 20).round();
+    final key = (currentStyle, codepoint, quantized);
+    final cached = _metricCache[key];
+    if (cached != null) return cached;
+    if (_metricCache.length > 512) _metricCache.clear();
+    final tp = getGlyph(codepoint, staffSpaceSize * 4.0 * scale);
+    final size = tp.size;
+    tp.dispose();
+    _metricCache[key] = size;
+    return size;
+  }
+
   static String getAccidentalGlyph(Accidental accidental) {
     switch (accidental) {
       case Accidental.doubleFlat:
@@ -154,7 +191,6 @@ class GlyphProvider {
     }
   }
 
-  /// Call this to switch notation style globally at runtime
   static void setNotationStyle(NotationStyle style) {
     currentStyle = style;
   }

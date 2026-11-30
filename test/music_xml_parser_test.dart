@@ -51,4 +51,18 @@ void main() {
     expect(rests.every((rest) => rest.notes.isEmpty), isTrue);
     expect(rests.every((rest) => rest.staff == 1 || rest.staff == 2), isTrue);
   });
+
+  test('Mutopia scores retain their playback meter and printed barlines', () {
+    final gymnopedie = parseFixture('Gymnopdie_No._1__Satie.mxl');
+    expect(gymnopedie.printedTimeSignature, '3/4');
+    expect(gymnopedie.scoreMeasures, hasLength(47));
+    // The first 31 bars are played twice, with a different ending each time.
+    expect(gymnopedie.totalTicks, 78 * 3 * gymnopedie.divisions);
+
+    final gnossienne = parseFixture('Gnossienne_No._1.mxl');
+    expect(gnossienne.timeSignature, '4/4');
+    expect(gnossienne.printedTimeSignature, isNull);
+    expect(gnossienne.scoreMeasures.first.showEndBarline, isFalse);
+    expect(gnossienne.scoreMeasures.last.showEndBarline, isTrue);
+  });
 }

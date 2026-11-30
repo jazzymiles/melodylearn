@@ -27,10 +27,11 @@ class PracticeToolbar extends StatelessWidget {
         builder: (context, constraints) {
           final dense = constraints.maxWidth < 860;
           final modes = Container(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: colors.controlFill,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              border: Border.all(color: colors.border),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -59,11 +60,39 @@ class PracticeToolbar extends StatelessWidget {
             ),
           );
           final hands = _HandSelector(controller: controller, dense: dense);
+          final accompanimentToggle =
+              controller.handSelection != HandSelection.both
+              ? Semantics(
+                  selected: controller.accompanimentEnabled,
+                  child: AccessibleIconButton(
+                    key: const ValueKey('accompaniment-sound-toggle'),
+                    tooltip: controller.accompanimentEnabled
+                        ? L10n.accompanimentSound
+                        : L10n.accompanimentMuted,
+                    onPressed: () => controller.setAccompanimentEnabled(
+                      !controller.accompanimentEnabled,
+                    ),
+                    icon: Icon(
+                      controller.accompanimentEnabled
+                          ? Icons.volume_up_outlined
+                          : Icons.volume_off_outlined,
+                      size: 18,
+                      color: controller.accompanimentEnabled
+                          ? colors.text
+                          : colors.textMuted.withValues(alpha: 0.55),
+                    ),
+                  ),
+                )
+              : null;
           final leftControls = Wrap(
             spacing: dense ? 6 : 10,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: [modes, hands],
+            children: [
+              modes,
+              hands,
+              ?accompanimentToggle,
+            ],
           );
           final metronomeActive =
               controller.metronomeEnabled || controller.countInBeat != null;
@@ -196,10 +225,11 @@ class _HandSelector extends StatelessWidget {
       (HandSelection.left, L10n.leftHandShort, L10n.leftHand, colors.leftHand),
     ];
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.controlFill,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: colors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -250,7 +280,7 @@ class _HandButton extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: selected ? colors.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(AppRadii.inner),
             boxShadow: selected
                 ? [
                     BoxShadow(
@@ -304,7 +334,7 @@ class _ModeButton extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected ? colors.surface : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(AppRadii.inner),
           boxShadow: selected
               ? [
                   BoxShadow(
@@ -346,9 +376,13 @@ class _TempoMenu extends StatelessWidget {
     return MenuAnchor(
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(colors.surface),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.surface),
+          ),
         ),
       ),
       menuChildren: [
@@ -437,6 +471,22 @@ class _TempoMenu extends StatelessWidget {
                       value: controller.countInEnabled,
                       onChanged: controller.setCountInEnabled,
                     ),
+                    const SizedBox(height: 6),
+                    _CompactMenuSwitch(
+                      switchKey: const ValueKey('tempo-flow-switch'),
+                      label: L10n.flowPractice,
+                      value: controller.flowModeEnabled,
+                      onChanged: controller.setFlowModeEnabled,
+                    ),
+                    if (controller.hasLoop) ...[
+                      const SizedBox(height: 6),
+                      _CompactMenuSwitch(
+                        switchKey: const ValueKey('tempo-ladder-switch'),
+                        label: L10n.tempoLadder,
+                        value: controller.tempoLadderEnabled,
+                        onChanged: controller.setTempoLadderEnabled,
+                      ),
+                    ],
                   ],
                 );
               },

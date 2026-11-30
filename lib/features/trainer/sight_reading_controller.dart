@@ -2,21 +2,32 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../../app/l10n.dart';
+import '../../services/studio_storage.dart';
 import 'sight_reading_models.dart';
 
 class SightReadingController extends ChangeNotifier {
-  SightReadingController({Random? random}) : _random = random ?? Random() {
+  SightReadingController({
+    Random? random,
+    int Function()? clockMs,
+  }) : _random = random ?? Random(),
+       _clockMs = clockMs ?? (() => DateTime.now().millisecondsSinceEpoch) {
     settings = TrainerSettings.initial(
       notation: L10n.languageCode == 'ru'
           ? TrainerNotation.russian
           : TrainerNotation.english,
     );
+    _notePresentedAtMs = _clockMs();
     currentNote = _generateNote();
   }
 
   final Random _random;
+  final int Function() _clockMs;
   bool _disposed = false;
   Timer? _advanceTimer;
+  int _notePresentedAtMs = 0;
+  final Set<int> _chordSatisfiedKeys = {};
+  final Map<(TrainerClef, int), ({int misses, double avgMs, int samples})>
+  _positionStats = {};
 
   late TrainerSettings settings;
   TrainerQuizNote? currentNote;
@@ -34,7 +45,6 @@ class SightReadingController extends ChangeNotifier {
   int streak = 0;
   int correctCount = 0;
   int attemptCount = 0;
-  int noteSequence = 0;
 
   bool get hasCalibratedRange =>
       calibratedMinMidi != null &&
@@ -58,27 +68,73 @@ class SightReadingController extends ChangeNotifier {
 
   Set<int> get highlightedTargetNotes {
     if (!revealTarget || currentNote == null) return const {};
-    return {currentNote!.pitch.midiNumber};
+    return currentNote!.allNotes.map((n) => n.pitch.midiNumber).toSet();
   }
 
   Set<int> get leftHandTargetNotes {
     if (!revealTarget || currentNote == null) return const {};
-    return currentNote!.clef.isLowerRegister
-        ? {currentNote!.pitch.midiNumber}
-        : const {};
+    return currentNote!.allNotes
+        .where((n) => n.clef.isLowerRegister)
+        .map((n) => n.pitch.midiNumber)
+        .toSet();
   }
 
   Set<int> get rightHandTargetNotes {
     if (!revealTarget || currentNote == null) return const {};
-    return !currentNote!.clef.isLowerRegister
-        ? {currentNote!.pitch.midiNumber}
-        : const {};
+    return currentNote!.allNotes
+        .where((n) => !n.clef.isLowerRegister)
+        .map((n) => n.pitch.midiNumber)
+        .toSet();
   }
 
   Map<int, String> get targetNoteLabels {
     final note = currentNote;
     if (!revealTarget || note == null) return const {};
-    return {note.pitch.midiNumber: note.pitch.displayName(settings.notation)};
+    return {
+      for (final item in note.allNotes)
+        item.pitch.midiNumber: item.pitch.displayName(settings.notation),
+    };
+  }
+
+  Map<(TrainerClef, int), double> get adaptiveWeights {
+    if (_positionStats.isEmpty) return const {};
+    final weights = <(TrainerClef, int), double>{};
+    for (final entry in _positionStats.entries) {
+      final stat = entry.value;
+      final missBoost = min(2.7, stat.misses * 0.9);
+      final slowBoost = stat.samples > 0 && stat.avgMs > 1800
+          ? ((stat.avgMs - 1800) / 1200).clamp(0.0, 2.0)
+          : 0.0;
+      weights[entry.key] = (1.0 + missBoost + slowBoost).clamp(1.0, 4.5);
+    }
+    return weights;
+  }
+
+  void _recordPositionOutcome(
+    TrainerQuizNote note, {
+    required bool correct,
+    required int elapsedMs,
+  }) {
+    final clampedMs = elapsedMs.clamp(100, 12000).toDouble();
+    for (final v in note.allNotes) {
+      final key = (v.clef, v.staffPosition);
+      final prev = _positionStats[key];
+      if (prev == null) {
+        _positionStats[key] = (
+          misses: correct ? 0 : 1,
+          avgMs: clampedMs,
+          samples: 1,
+        );
+      } else {
+        final nextSamples = prev.samples + 1;
+        final nextAvg = prev.avgMs + (clampedMs - prev.avgMs) / nextSamples;
+        _positionStats[key] = (
+          misses: correct ? max(0, prev.misses - 1) : prev.misses + 1,
+          avgMs: nextAvg,
+          samples: nextSamples,
+        );
+      }
+    }
   }
 
   String keyLabelForMidi(int midi) {
@@ -99,14 +155,15 @@ class SightReadingController extends ChangeNotifier {
         ? null
         : trainerPitchFromMidiInKey(lastPlayedMidi!, note.keySignature);
     final playedName = lastAttemptCorrect == true
-        ? note.pitch.displayName(settings.notation)
+        ? note.displaySummary(settings.notation)
         : (pressedPitch?.displayName(settings.notation) ?? '');
 
     if (lastAttemptCorrect == true) {
       return L10n.trainerCorrect(playedName);
     }
     if (lastAttemptCorrect == false) {
-      if (lastPlayedMidi != null &&
+      if (!note.isPolyphonic &&
+          lastPlayedMidi != null &&
           validationMode != TrainerValidationMode.anyOctave) {
         final playedMidi = lastPlayedMidi!;
         final targetMidi = note.pitch.midiNumber;
@@ -117,14 +174,15 @@ class SightReadingController extends ChangeNotifier {
               : L10n.trainerWrongOctaveLower(playedName);
         }
       }
-      if (pressedPitch != null &&
+      if (!note.isPolyphonic &&
+          pressedPitch != null &&
           pressedPitch.letter == note.pitch.letter &&
           pressedPitch.accidental != note.pitch.accidental) {
         return L10n.trainerWrongKeySig(playedName);
       }
       return L10n.trainerWrong(playedName);
     }
-    return L10n.trainerPromptPlay;
+    return note.isPolyphonic ? L10n.trainerPromptChord : L10n.trainerPromptPlay;
   }
 
   void _notify() {
@@ -149,7 +207,6 @@ class SightReadingController extends ChangeNotifier {
   }
 
   TrainerQuizNote? _generateNote({TrainerQuizNote? previous}) {
-    noteSequence++;
     final useRange =
         validationMode == TrainerValidationMode.calibratedRange &&
         hasCalibratedRange;
@@ -159,6 +216,7 @@ class SightReadingController extends ChangeNotifier {
       minMidiNote: useRange ? calibratedMinMidi : null,
       maxMidiNote: useRange ? calibratedMaxMidi : null,
       previous: previous,
+      adaptiveWeights: settings.adaptivePractice ? adaptiveWeights : null,
     );
   }
 
@@ -194,6 +252,58 @@ class SightReadingController extends ChangeNotifier {
     _advanceTimer?.cancel();
     _advanceTimer = null;
 
+    if (note.isPolyphonic) {
+      final matchesMember = note.allNotes.any(
+        (v) => _acceptsNote(v.pitch.midiNumber, midi),
+      );
+      if (!matchesMember) {
+        attemptCount++;
+        streak = 0;
+        _chordSatisfiedKeys.clear();
+        _recordPositionOutcome(
+          note,
+          correct: false,
+          elapsedMs: _clockMs() - _notePresentedAtMs,
+        );
+        lastPlayedMidi = midi;
+        displayedPlayedPitch = pressedPitch;
+        lastAttemptCorrect = false;
+        _notify();
+        return false;
+      }
+
+      final token = validationMode == TrainerValidationMode.anyOctave
+          ? (midi % 12 + 12) % 12
+          : midi;
+      _chordSatisfiedKeys.add(token);
+      final requiredTokens = validationMode == TrainerValidationMode.anyOctave
+          ? note.allNotes.map((v) => v.pitch.pitchClass).toSet()
+          : note.allNotes.map((v) => v.pitch.midiNumber).toSet();
+
+      if (requiredTokens.every(_chordSatisfiedKeys.contains)) {
+        attemptCount++;
+        correctCount++;
+        streak++;
+        _chordSatisfiedKeys.clear();
+        _recordPositionOutcome(
+          note,
+          correct: true,
+          elapsedMs: _clockMs() - _notePresentedAtMs,
+        );
+        lastPlayedMidi = midi;
+        displayedPlayedPitch = null;
+        lastAttemptCorrect = true;
+        revealTarget = false;
+        _notify();
+        _scheduleAdvance();
+      } else {
+        lastPlayedMidi = midi;
+        lastAttemptCorrect = null;
+        _notify();
+      }
+      return true;
+    }
+
     final isCorrect = _acceptsNote(note.pitch.midiNumber, midi);
     final shownPitch = isCorrect
         ? note.pitch
@@ -206,6 +316,11 @@ class SightReadingController extends ChangeNotifier {
         : pressedPitch;
 
     attemptCount++;
+    _recordPositionOutcome(
+      note,
+      correct: isCorrect,
+      elapsedMs: _clockMs() - _notePresentedAtMs,
+    );
     if (isCorrect) {
       correctCount++;
       streak++;
@@ -272,6 +387,8 @@ class SightReadingController extends ChangeNotifier {
   void nextNote() {
     _advanceTimer?.cancel();
     _advanceTimer = null;
+    _chordSatisfiedKeys.clear();
+    _notePresentedAtMs = _clockMs();
     currentNote = _generateNote(previous: currentNote);
     lastPlayedMidi = null;
     displayedPlayedPitch = null;
@@ -298,6 +415,10 @@ class SightReadingController extends ChangeNotifier {
 
   void toggleClef(TrainerClef clef) {
     final selected = settings.clefs.toSet();
+    if (settings.grandStaff) {
+      applySettings(settings.copyWith(grandStaff: false, clefs: [clef]));
+      return;
+    }
     if (selected.contains(clef)) {
       if (selected.length == 1) return;
       selected.remove(clef);
@@ -305,6 +426,31 @@ class SightReadingController extends ChangeNotifier {
       selected.add(clef);
     }
     applySettings(settings.copyWith(clefs: selected));
+  }
+
+  void setGrandStaff(bool enabled) {
+    if (settings.grandStaff == enabled) return;
+    applySettings(
+      settings.copyWith(
+        grandStaff: enabled,
+        clefs: enabled
+            ? const [TrainerClef.treble, TrainerClef.bass]
+            : [TrainerClef.treble],
+      ),
+    );
+  }
+
+  void setExerciseMode(TrainerExerciseMode mode) {
+    if (settings.exerciseMode == mode) return;
+    applySettings(settings.copyWith(exerciseMode: mode));
+  }
+
+  void setAdaptivePractice(bool enabled) {
+    if (settings.adaptivePractice == enabled) return;
+    applySettings(
+      settings.copyWith(adaptivePractice: enabled),
+      regenerate: false,
+    );
   }
 
   void toggleKeySignature(int fifths) {
@@ -328,6 +474,8 @@ class SightReadingController extends ChangeNotifier {
     }
     settings = next;
     if (regenerate) {
+      _chordSatisfiedKeys.clear();
+      _notePresentedAtMs = _clockMs();
       currentNote = _generateNote(previous: currentNote);
       lastPlayedMidi = null;
       displayedPlayedPitch = null;
@@ -393,6 +541,58 @@ class SightReadingController extends ChangeNotifier {
     displayedPlayedPitch = null;
     lastAttemptCorrect = null;
     revealTarget = false;
+    _notify();
+  }
+
+  TrainerSnapshot toSnapshot() => TrainerSnapshot(
+    clefs: settings.clefs,
+    keySignatures: settings.keySignatures,
+    notation: settings.notation,
+    lowerStaffRange: settings.lowerStaffRange,
+    upperStaffRange: settings.upperStaffRange,
+    advanceDelayMs: settings.advanceDelayMs,
+    autoAdvance: settings.autoAdvance,
+    keyLabelMode: keyLabelMode,
+    validationMode: validationMode,
+    grandStaff: settings.grandStaff,
+    exerciseMode: settings.exerciseMode,
+    adaptivePractice: settings.adaptivePractice,
+    calibratedMinMidi: calibratedMinMidi,
+    calibratedMaxMidi: calibratedMaxMidi,
+  );
+
+  void restoreSnapshot(TrainerSnapshot snapshot) {
+    _advanceTimer?.cancel();
+    _advanceTimer = null;
+    settings = TrainerSettings(
+      clefs: snapshot.clefs,
+      keySignatures: snapshot.keySignatures,
+      notation: snapshot.notation,
+      lowerStaffRange: snapshot.lowerStaffRange,
+      upperStaffRange: snapshot.upperStaffRange,
+      advanceDelayMs: snapshot.advanceDelayMs,
+      autoAdvance: snapshot.autoAdvance,
+      grandStaff: snapshot.grandStaff,
+      exerciseMode: snapshot.exerciseMode,
+      adaptivePractice: snapshot.adaptivePractice,
+    );
+    keyLabelMode = snapshot.keyLabelMode;
+    calibratedMinMidi = snapshot.calibratedMinMidi;
+    calibratedMaxMidi = snapshot.calibratedMaxMidi;
+    validationMode =
+        snapshot.validationMode == TrainerValidationMode.calibratedRange &&
+            !hasCalibratedRange
+        ? TrainerValidationMode.exact
+        : snapshot.validationMode;
+    calibrationStep = TrainerCalibrationStep.idle;
+    _firstCalibrationMidi = null;
+    _chordSatisfiedKeys.clear();
+    _notePresentedAtMs = _clockMs();
+    lastPlayedMidi = null;
+    displayedPlayedPitch = null;
+    lastAttemptCorrect = null;
+    revealTarget = false;
+    currentNote = _generateNote();
     _notify();
   }
 }

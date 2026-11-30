@@ -4,6 +4,15 @@ import 'note.dart';
 import 'time_signature.dart';
 import 'key_signature.dart';
 
+/// One unmetered note or chord engraved before its anchor beat.
+class GraceNoteGroup {
+  const GraceNoteGroup(this.notes, {required this.slash});
+
+  final List<Note> notes;
+  final bool slash;
+  static const spacingInStaffSpaces = 2.6;
+}
+
 /// Represents a single measure (bar) of music
 class Measure {
   /// Measure number (0-indexed)
@@ -18,6 +27,8 @@ class Measure {
   /// Notes in this measure
   final List<Note> notes;
 
+  final Map<double, List<GraceNoteGroup>> graceNotes;
+
   /// Rests in this measure
   final List<Rest> rests;
 
@@ -29,6 +40,7 @@ class Measure {
     required this.timeSignature,
     required this.keySignature,
     this.notes = const [],
+    this.graceNotes = const {},
     this.rests = const [],
     this.endBarline = BarlineType.single,
   });
@@ -67,6 +79,7 @@ class Measure {
     TimeSignature? timeSignature,
     KeySignature? keySignature,
     List<Note>? notes,
+    Map<double, List<GraceNoteGroup>>? graceNotes,
     List<Rest>? rests,
     BarlineType? endBarline,
   }) {
@@ -75,6 +88,7 @@ class Measure {
       timeSignature: timeSignature ?? this.timeSignature,
       keySignature: keySignature ?? this.keySignature,
       notes: notes ?? this.notes,
+      graceNotes: graceNotes ?? this.graceNotes,
       rests: rests ?? this.rests,
       endBarline: endBarline ?? this.endBarline,
     );
@@ -89,4 +103,5 @@ enum BarlineType {
   repeatStart, // Repeat start (|:)
   repeatEnd,   // Repeat end (:|)
   dashed,      // Dashed barline (for partial measures)
+  none,        // Unbarred music
 }

@@ -9,7 +9,6 @@ import '../app/l10n.dart';
 class SoundfontService extends ChangeNotifier {
   SoundfontService({MidiPro? midiPro}) : midiPro = midiPro ?? MidiPro();
   final MidiPro midiPro;
-  static const defaultSoundfontPath = 'assets/soundfonts/TimGM.sf2';
   bool _disposed = false;
   bool get mounted => !_disposed;
   final Set<int> currentlySounding = {};
@@ -19,6 +18,10 @@ class SoundfontService extends ChangeNotifier {
   bool soundfontReady = false;
   int? soundfontId;
   String? soundfontPath;
+  int selectedProgram = 0;
+  final Map<(int bank, int program), int> _backingSfIds = {};
+  static const int maxBackingSamplers = 6;
+  static const List<int> curatedPrograms = [0, 1, 4, 5, 6, 10, 11, 19, 24, 48];
   String? status;
   Object? _error;
   String? get errorMessage =>
@@ -45,9 +48,20 @@ class SoundfontService extends ChangeNotifier {
     }
     try {
       await _stopAllSounding();
+      await _unloadBackingSamplers();
       await midiPro.dispose();
     } finally {
       super.dispose();
+    }
+  }
+
+  Future<void> _unloadBackingSamplers() async {
+    final ids = _backingSfIds.values.toList();
+    _backingSfIds.clear();
+    for (final id in ids) {
+      try {
+        await midiPro.unloadSoundfont(id);
+      } catch (_) {}
     }
   }
 
@@ -93,17 +107,28 @@ class SoundfontService extends ChangeNotifier {
       if (!mounted) return;
       await verifyReadableSoundfont(path);
       if (!mounted) return;
-      replacementId = await midiPro.loadSoundfontDirectFile(
-        filePath: path,
-        bank: 0,
-        program: 0,
-      );
+      var targetProgram = selectedProgram;
+      try {
+        replacementId = await midiPro.loadSoundfontDirectFile(
+          filePath: path,
+          bank: 0,
+          program: targetProgram,
+        );
+      } catch (_) {
+        if (targetProgram == 0) rethrow;
+        targetProgram = 0;
+        replacementId = await midiPro.loadSoundfontDirectFile(
+          filePath: path,
+          bank: 0,
+          program: 0,
+        );
+      }
       if (!mounted) return;
       await midiPro.selectInstrument(
         sfId: replacementId,
         channel: 0,
         bank: 0,
-        program: 0,
+        program: targetProgram,
       );
       if (!mounted) return;
       // Publish the new ID before unloading: late stop/pedal commands must
@@ -111,6 +136,7 @@ class SoundfontService extends ChangeNotifier {
       update(() {
         soundfontId = replacementId;
         soundfontPath = path;
+        selectedProgram = targetProgram;
         soundfontReady = true;
         sustainApplied = false;
         status = soundfontEnabled
@@ -174,14 +200,27 @@ class SoundfontService extends ChangeNotifier {
     try {
       soundfontId ??= await loadDefaultSoundfont();
       if (!mounted) return;
-      await midiPro.selectInstrument(
-        sfId: soundfontId!,
-        channel: 0,
-        bank: 0,
-        program: 0,
-      );
+      var targetProgram = selectedProgram;
+      try {
+        await midiPro.selectInstrument(
+          sfId: soundfontId!,
+          channel: 0,
+          bank: 0,
+          program: targetProgram,
+        );
+      } catch (_) {
+        if (targetProgram == 0) rethrow;
+        targetProgram = 0;
+        await midiPro.selectInstrument(
+          sfId: soundfontId!,
+          channel: 0,
+          bank: 0,
+          program: 0,
+        );
+      }
       if (!mounted) return;
       update(() {
+        selectedProgram = targetProgram;
         soundfontReady = true;
         if (soundfontEnabled) status = L10n.pianoSoundfontOn();
       });
@@ -198,43 +237,131 @@ class SoundfontService extends ChangeNotifier {
     }
   }
 
-  Future<int> loadDefaultSoundfont() async {
-    final selected = soundfontPath;
-    if (selected != null) {
-      await verifyReadableSoundfont(selected);
-      return midiPro.loadSoundfontDirectFile(
-        filePath: selected,
-        bank: 0,
-        program: 0,
-      );
-    }
-    final devDefault = File('${Directory.current.path}/$defaultSoundfontPath');
-    if (await devDefault.exists()) {
-      if (!mounted) throw StateError(L10n.soundfontCancelled);
-      update(() => soundfontPath = devDefault.path);
-      return midiPro.loadSoundfontDirectFile(
-        filePath: devDefault.path,
-        bank: 0,
-        program: 0,
-      );
-    }
-    final bundledDefault = File(bundledAssetPath(defaultSoundfontPath));
-    if (await bundledDefault.exists()) {
-      if (!mounted) throw StateError(L10n.soundfontCancelled);
-      update(() => soundfontPath = bundledDefault.path);
-      return midiPro.loadSoundfontDirectFile(
-        filePath: bundledDefault.path,
-        bank: 0,
-        program: 0,
-      );
-    }
-    throw FormatException(L10n.selectSf2);
+  String _bundledGmPath() {
+    final contents = File(Platform.resolvedExecutable).parent.parent;
+    return '${contents.path}/Resources/FluidR3_GM.sf2';
   }
 
-  String bundledAssetPath(String assetPath) {
-    final executable = File(Platform.resolvedExecutable);
-    final contentsDirectory = executable.parent.parent.path;
-    return '$contentsDirectory/Frameworks/App.framework/Resources/flutter_assets/$assetPath';
+  Future<int> loadDefaultSoundfont() async {
+    final path = soundfontPath ?? _bundledGmPath();
+    await verifyReadableSoundfont(path);
+    if (!mounted) throw StateError(L10n.soundfontCancelled);
+    var prog = selectedProgram;
+    int id;
+    try {
+      id = await midiPro.loadSoundfontDirectFile(
+        filePath: path,
+        bank: 0,
+        program: prog,
+      );
+    } catch (_) {
+      if (prog == 0) rethrow;
+      prog = 0;
+      id = await midiPro.loadSoundfontDirectFile(
+        filePath: path,
+        bank: 0,
+        program: 0,
+      );
+    }
+    update(() {
+      soundfontPath = path;
+      selectedProgram = prog;
+    });
+    return id;
+  }
+
+  Future<void> setInstrumentProgram(int program) async {
+    final target = program.clamp(0, 127);
+    if (selectedProgram == target && soundfontReady) return;
+    update(() => selectedProgram = target);
+    final sfId = soundfontId;
+    if (!soundfontEnabled || !soundfontReady || sfId == null) return;
+    await _stopAllSounding();
+    await enqueueAudio(() async {
+      try {
+        await midiPro.selectInstrument(
+          sfId: sfId,
+          channel: 0,
+          bank: 0,
+          program: target,
+        );
+      } catch (_) {
+        if (target != 0) {
+          await midiPro.selectInstrument(
+            sfId: sfId,
+            channel: 0,
+            bank: 0,
+            program: 0,
+          );
+          update(() => selectedProgram = 0);
+        }
+      }
+      sustainApplied = false;
+      await syncSustainPedal();
+    });
+  }
+
+  Future<void> playBackingNote({
+    required int midi,
+    required int velocity,
+    required int program,
+    required bool isPercussion,
+  }) async {
+    if (!mounted || !soundfontEnabled || !soundfontReady) return;
+    final key = (isPercussion ? 128 : 0, isPercussion ? 0 : program.clamp(0, 127));
+    final channel = isPercussion ? 9 : 0;
+    final scaledVel = (velocity * 0.72).round().clamp(1, 115);
+    await enqueueAudio(() async {
+      if (!mounted || !soundfontEnabled) return;
+      var sfId = _backingSfIds[key];
+      if (sfId == null) {
+        if (_backingSfIds.length >= maxBackingSamplers) {
+          sfId = soundfontId;
+        } else {
+          final gmCandidate = _bundledGmPath();
+          final backingPath = File(gmCandidate).existsSync()
+              ? gmCandidate
+              : soundfontPath;
+          if (backingPath == null) return;
+          try {
+            sfId = await midiPro.loadSoundfontDirectFile(
+              filePath: backingPath,
+              bank: key.$1,
+              program: key.$2,
+            );
+            _backingSfIds[key] = sfId;
+          } catch (_) {
+            sfId = soundfontId;
+          }
+        }
+      }
+      if (sfId == null) return;
+      await midiPro.playNote(
+        sfId: sfId,
+        channel: channel,
+        key: midi.clamp(0, 127),
+        velocity: scaledVel,
+      );
+    });
+  }
+
+  Future<void> stopBackingNote({
+    required int midi,
+    required int program,
+    required bool isPercussion,
+  }) async {
+    if (!mounted || !soundfontEnabled) return;
+    final key = (isPercussion ? 128 : 0, isPercussion ? 0 : program.clamp(0, 127));
+    final channel = isPercussion ? 9 : 0;
+    await enqueueAudio(() async {
+      final sfId = _backingSfIds[key] ?? soundfontId;
+      if (sfId == null) return;
+      await midiPro.stopNote(
+        sfId: sfId,
+        channel: channel,
+        key: midi.clamp(0, 127),
+      );
+    });
   }
 
   Future<void> verifyReadableSoundfont(String path) async {
@@ -298,6 +425,9 @@ class SoundfontService extends ChangeNotifier {
     await enqueueAudio(() async {
       final sfId = soundfontId;
       if (sfId != null) await midiPro.stopAllNotes(sfId: sfId);
+      for (final backingId in _backingSfIds.values) {
+        await midiPro.stopAllNotes(sfId: backingId);
+      }
       sustainApplied = false;
     });
   }

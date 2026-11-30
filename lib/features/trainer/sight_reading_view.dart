@@ -16,6 +16,7 @@ class SightReadingStudioView extends StatelessWidget {
     required this.onOpenTrainerSettings,
     required this.onOpenAppSettings,
     required this.onExitFocus,
+    this.onOpenScore,
   });
 
   final SightReadingController trainer;
@@ -24,6 +25,7 @@ class SightReadingStudioView extends StatelessWidget {
   final VoidCallback onOpenTrainerSettings;
   final VoidCallback onOpenAppSettings;
   final VoidCallback onExitFocus;
+  final VoidCallback? onOpenScore;
 
   @override
   Widget build(BuildContext context) {
@@ -56,12 +58,13 @@ class SightReadingStudioView extends StatelessWidget {
               onOpenTrainerSettings: onOpenTrainerSettings,
               onOpenAppSettings: onOpenAppSettings,
               onExitFocus: onExitFocus,
+              onOpenScore: onOpenScore,
             ),
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
                   color: colors.surface,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(AppRadii.surface),
                   border: Border.all(color: colors.border),
                   boxShadow: isDark
                       ? const [
@@ -103,6 +106,7 @@ class SightReadingStudioView extends StatelessWidget {
                               activeKey: activeKey,
                               onAllSettings: onOpenTrainerSettings,
                             ),
+                            _ExerciseModeQuickMenu(trainer: trainer),
                           ],
                         ),
                         _ValidationQuickMenu(trainer: trainer),
@@ -112,36 +116,31 @@ class SightReadingStudioView extends StatelessWidget {
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            child: TweenAnimationBuilder<double>(
-                              key: ValueKey<int>(trainer.noteSequence),
-                              tween: Tween(begin: 0.0, end: 1.0),
-                              duration: const Duration(milliseconds: 150),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, t, child) => Opacity(
-                                opacity: 0.38 + 0.62 * t,
-                                child: Transform.translate(
-                                  offset: Offset(0, (1 - t) * 4),
-                                  child: child,
-                                ),
-                              ),
-                              child: Semantics(
-                                label: L10n.sightReadingSubtitle,
-                                image: true,
-                                child: CustomPaint(
-                                  key: const ValueKey('trainer-staff'),
-                                  painter: SightReadingStaffPainter(
-                                    clef: activeClef,
-                                    keySignature: activeKey,
-                                    note: note,
-                                    lineColor: colors.textMuted,
-                                    noteColor: colors.text,
-                                    targetHighlightColor: targetHighlight,
-                                    highlightTarget: trainer.revealTarget,
-                                    secondaryPitch:
-                                        trainer.displayedPlayedPitch,
-                                    secondaryNoteColor: secondaryColor,
-                                    secondaryIsError: isError,
-                                  ),
+                            child: Semantics(
+                              label: L10n.sightReadingSubtitle,
+                              image: true,
+                              child: CustomPaint(
+                                key: const ValueKey('trainer-staff'),
+                                painter: SightReadingStaffPainter(
+                                  clef: activeClef,
+                                  grandStaff: trainer.settings.grandStaff,
+                                  keySignature: activeKey,
+                                  note: note,
+                                  minStaffPosition:
+                                      trainer.settings.minStaffPosition,
+                                  maxStaffPosition:
+                                      trainer.settings.maxStaffPosition,
+                                  lineColor: colors.textMuted,
+                                  noteColor: colors.text,
+                                  targetHighlightColor:
+                                      trainer.settings.grandStaff
+                                      ? colors.target
+                                      : targetHighlight,
+                                  bassHighlightColor: colors.leftHand,
+                                  highlightTarget: trainer.revealTarget,
+                                  secondaryPitch: trainer.displayedPlayedPitch,
+                                  secondaryNoteColor: secondaryColor,
+                                  secondaryIsError: isError,
                                 ),
                               ),
                             ),
@@ -159,7 +158,9 @@ class SightReadingStudioView extends StatelessWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: colors.primaryTint,
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.control,
+                                  ),
                                   border: Border.all(
                                     color: colors.primary.withValues(
                                       alpha: 0.35,
@@ -286,6 +287,7 @@ class _TrainerHeading extends StatelessWidget {
     required this.onOpenTrainerSettings,
     required this.onOpenAppSettings,
     required this.onExitFocus,
+    this.onOpenScore,
   });
 
   final SightReadingController trainer;
@@ -294,6 +296,7 @@ class _TrainerHeading extends StatelessWidget {
   final VoidCallback onOpenTrainerSettings;
   final VoidCallback onOpenAppSettings;
   final VoidCallback onExitFocus;
+  final VoidCallback? onOpenScore;
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +304,7 @@ class _TrainerHeading extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: compact ? 6 : 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
@@ -336,12 +339,12 @@ class _TrainerHeading extends StatelessWidget {
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        horizontal: 9,
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
                         color: colors.primaryTint,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(AppRadii.inner),
                       ),
                       child: Text(
                         L10n.trainerStreakStats(
@@ -368,23 +371,63 @@ class _TrainerHeading extends StatelessWidget {
             icon: const Icon(Icons.tune_rounded, size: 15),
             label: Text(L10n.exerciseSettings),
             style: OutlinedButton.styleFrom(
-              backgroundColor: colors.surface,
-              minimumSize: const Size(0, 34),
+              backgroundColor: colors.controlFill,
+              minimumSize: const Size(0, 32),
               padding: const EdgeInsets.symmetric(horizontal: 11),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
           if (focus) ...[
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
+            if (onOpenScore != null) ...[
+              AccessibleIconButton(
+                tooltip: L10n.openScore,
+                onPressed: onOpenScore,
+                icon: const Icon(Icons.folder_open_outlined, size: 19),
+              ),
+              const SizedBox(width: 2),
+            ],
             AccessibleIconButton(
               tooltip: L10n.settings,
               onPressed: onOpenAppSettings,
-              icon: const Icon(Icons.settings_outlined, size: 18),
+              icon: const Icon(Icons.tune, size: 19),
             ),
-            AccessibleIconButton(
-              tooltip: L10n.exitFocus,
-              onPressed: onExitFocus,
-              icon: const Icon(Icons.fullscreen_exit, size: 22),
+            const SizedBox(width: 4),
+            Semantics(
+              button: true,
+              selected: true,
+              child: Tooltip(
+                message: L10n.exitFocus,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('exit-focus'),
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    onTap: onExitFocus,
+                    child: Container(
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: colors.primaryTint,
+                        borderRadius: BorderRadius.circular(AppRadii.control),
+                        border: Border.all(
+                          color: colors.primary.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        L10n.focus,
+                        style: TextStyle(
+                          fontFamily: 'Arial',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colors.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ],
@@ -411,10 +454,11 @@ class _TrainerToolbar extends StatelessWidget {
     final note = trainer.currentNote;
 
     final presetsBar = Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.controlFill,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: colors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -423,6 +467,7 @@ class _TrainerToolbar extends StatelessWidget {
             (TrainerPreset.firstNotes, L10n.presetFirstNotes),
             (TrainerPreset.treble, L10n.clefTreble),
             (TrainerPreset.bass, L10n.clefBass),
+            (TrainerPreset.grandStaff, L10n.presetGrandStaff),
           ])
             _CompactSegmentButton(
               buttonKey: ValueKey('quick-preset-${item.name}'),
@@ -457,7 +502,8 @@ class _TrainerToolbar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
           color: colors.controlFill,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(color: colors.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -482,10 +528,11 @@ class _TrainerToolbar extends StatelessWidget {
     );
 
     final keyLabelsGroup = Container(
-      padding: const EdgeInsets.all(3.5),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.controlFill,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: colors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -519,7 +566,7 @@ class _TrainerToolbar extends StatelessWidget {
           ),
           label: Text(
             trainer.revealTarget && note != null
-                ? note.pitch.displayName(trainer.settings.notation)
+                ? note.displaySummary(trainer.settings.notation)
                 : L10n.revealAnswer,
           ),
           style: TextButton.styleFrom(
@@ -590,7 +637,7 @@ class _CompactSegmentButton extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: selected ? colors.surface : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(AppRadii.inner),
         boxShadow: selected
             ? [
                 BoxShadow(
@@ -642,21 +689,42 @@ class _ClefQuickMenu extends StatelessWidget {
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.surface),
+          ),
         ),
       ),
       menuChildren: [
+        MenuItemButton(
+          key: const ValueKey('quick-clef-grandStaff'),
+          closeOnActivate: false,
+          onPressed: () => trainer.setGrandStaff(!trainer.settings.grandStaff),
+          leadingIcon: Icon(
+            trainer.settings.grandStaff
+                ? Icons.check_box_rounded
+                : Icons.check_box_outline_blank_rounded,
+            size: 16,
+            color: trainer.settings.grandStaff
+                ? colors.primary
+                : colors.textMuted,
+          ),
+          child: Text(L10n.clefGrandStaff),
+        ),
+        Divider(color: colors.border, height: 8),
         for (final clef in TrainerClef.values)
           MenuItemButton(
             key: ValueKey('quick-clef-${clef.name}'),
             closeOnActivate: false,
             onPressed: () => trainer.toggleClef(clef),
             leadingIcon: Icon(
-              trainer.settings.clefs.contains(clef)
+              !trainer.settings.grandStaff &&
+                      trainer.settings.clefs.contains(clef)
                   ? Icons.check_box_rounded
                   : Icons.check_box_outline_blank_rounded,
               size: 16,
-              color: trainer.settings.clefs.contains(clef)
+              color:
+                  !trainer.settings.grandStaff &&
+                      trainer.settings.clefs.contains(clef)
                   ? colors.primary
                   : colors.textMuted,
             ),
@@ -670,8 +738,60 @@ class _ClefQuickMenu extends StatelessWidget {
       ],
       builder: (context, menu, _) => _QuickDropdownPill(
         pillKey: const ValueKey('trainer-clef-menu'),
-        label: '${L10n.clefLabel}: ${activeClef.localizedLabel}',
-        extraCount: extra,
+        label: trainer.settings.grandStaff
+            ? L10n.clefGrandStaff
+            : '${L10n.clefLabel}: ${activeClef.localizedLabel}',
+        extraCount: trainer.settings.grandStaff ? 0 : extra,
+        onTap: () => menu.isOpen ? menu.close() : menu.open(),
+      ),
+    );
+  }
+}
+
+class _ExerciseModeQuickMenu extends StatelessWidget {
+  const _ExerciseModeQuickMenu({required this.trainer});
+  final SightReadingController trainer;
+
+  String _modeLabel(TrainerExerciseMode mode) => switch (mode) {
+    TrainerExerciseMode.singleNotes => L10n.trainerModeNotes,
+    TrainerExerciseMode.intervals => L10n.trainerModeIntervals,
+    TrainerExerciseMode.chords => L10n.trainerModeChords,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
+    final current = trainer.settings.exerciseMode;
+    return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(colors.surface),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.surface),
+          ),
+        ),
+      ),
+      menuChildren: [
+        for (final mode in TrainerExerciseMode.values)
+          MenuItemButton(
+            key: ValueKey('quick-mode-${mode.name}'),
+            onPressed: () => trainer.setExerciseMode(mode),
+            leadingIcon: Icon(
+              current == mode
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              size: 16,
+              color: current == mode ? colors.primary : colors.textMuted,
+            ),
+            child: Text(_modeLabel(mode)),
+          ),
+      ],
+      builder: (context, menu, _) => _QuickDropdownPill(
+        pillKey: const ValueKey('trainer-mode-menu'),
+        label: _modeLabel(current),
+        extraCount: 0,
         onTap: () => menu.isOpen ? menu.close() : menu.open(),
       ),
     );
@@ -701,7 +821,9 @@ class _KeyQuickMenu extends StatelessWidget {
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.surface),
+          ),
         ),
       ),
       menuChildren: [

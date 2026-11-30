@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-enum MidiMessageType { noteOn, noteOff, sustain }
+enum MidiMessageType { noteOn, noteOff, sustain, controlChange }
 
 class DecodedMidiMessage {
   const DecodedMidiMessage({
@@ -16,7 +16,10 @@ class DecodedMidiMessage {
   final int data2;
 }
 
-DecodedMidiMessage? decodeMidiMessage(Uint8List data) {
+DecodedMidiMessage? decodeMidiMessage(
+  Uint8List data, {
+  bool includeControlChanges = false,
+}) {
   if (data.length < 3 || data[1] >= 0x80 || data[2] >= 0x80) return null;
   final command = data[0] & 0xf0;
   final channel = data[0] & 0x0f;
@@ -46,12 +49,23 @@ DecodedMidiMessage? decodeMidiMessage(Uint8List data) {
       data2: data2,
     );
   }
+  if (includeControlChanges && command == 0xb0) {
+    return DecodedMidiMessage(
+      type: MidiMessageType.controlChange,
+      channel: channel,
+      data1: data1,
+      data2: data2,
+    );
+  }
   return null;
 }
 
 /// MIDI packets can contain several messages, a partial message, or running
 /// status. Realtime bytes may appear anywhere without interrupting a message.
 class MidiDecoder {
+  MidiDecoder({this.includeControlChanges = false});
+
+  final bool includeControlChanges;
   int? _status;
   final List<int> _data = [];
 
@@ -75,7 +89,10 @@ class MidiDecoder {
       final command = status & 0xf0;
       final length = command == 0xc0 || command == 0xd0 ? 1 : 2;
       if (_data.length < length) continue;
-      final message = decodeMidiMessage(Uint8List.fromList([status, ..._data]));
+      final message = decodeMidiMessage(
+        Uint8List.fromList([status, ..._data]),
+        includeControlChanges: includeControlChanges,
+      );
       if (message != null) messages.add(message);
       _data.clear();
     }

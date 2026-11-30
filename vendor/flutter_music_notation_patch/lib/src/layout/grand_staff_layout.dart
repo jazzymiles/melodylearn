@@ -73,6 +73,9 @@ class GrandStaffLayoutEngine {
     required double pixelsPerBeat,
     required double measureSpacing,
     double minimumContentWidth = 0,
+    double? exactContentWidth,
+    int? visibleMeasuresInViewport,
+    double? viewportWidth,
   }) {
     assert(trebleMeasures.length == bassMeasures.length);
     if (trebleMeasures.isEmpty) {
@@ -92,19 +95,23 @@ class GrandStaffLayoutEngine {
       clefRenderer.getWidth(ClefType.bass),
     );
 
-    var currentX = leftMargin + clefWidth + staffSpaceSize * 1.15;
+    var currentX = leftMargin + clefWidth + staffSpaceSize * 1.1;
     if (first.keySignature.accidentals != 0) {
       currentX +=
-          keyRenderer.getWidth(first.keySignature) + staffSpaceSize * 0.75;
+          keyRenderer.getWidth(first.keySignature) + staffSpaceSize * 0.85;
     }
-    currentX +=
-        timeRenderer.getWidth(first.timeSignature) + staffSpaceSize * 1.7;
+    if (first.timeSignature.visible) {
+      currentX +=
+          timeRenderer.getWidth(first.timeSignature) + staffSpaceSize * 1.45;
+    } else {
+      currentX += staffSpaceSize * 0.7;
+    }
     final headerEndX = currentX;
 
     final layouts = <GrandStaffMeasureLayout>[];
     final measureDurations = <double>[];
     final minimumColumnSpacing = staffSpaceSize * 2.5;
-    final contentInset = staffSpaceSize * 2.0;
+    final trailingInset = staffSpaceSize * 2.0;
 
     for (var index = 0; index < trebleMeasures.length; index++) {
       final treble = trebleMeasures[index];
@@ -116,18 +123,30 @@ class GrandStaffLayoutEngine {
 
       final measureStartBeat = beats.isEmpty ? 0.0 : beats.first;
       final measureStartX = currentX;
+      final leadingInset =
+          staffSpaceSize * 2.0 + (index > 0 ? measureSpacing * 0.55 : 0.0);
       final columns = <GrandStaffBeatColumn>[];
       var previousX = measureStartX;
 
       for (var beatIndex = 0; beatIndex < beats.length; beatIndex++) {
         final beat = beats[beatIndex];
+        final ornamentWidth =
+            math.max(
+              treble.graceNotes[beat]?.length ?? 0,
+              bass.graceNotes[beat]?.length ?? 0,
+            ) *
+            GraceNoteGroup.spacingInStaffSpaces *
+            staffSpaceSize;
         final proportionalX =
             measureStartX +
-            contentInset +
+            leadingInset +
             (beat - measureStartBeat) * pixelsPerBeat;
         final x = beatIndex == 0
-            ? proportionalX
-            : math.max(proportionalX, previousX + minimumColumnSpacing);
+            ? proportionalX + ornamentWidth
+            : math.max(
+                proportionalX,
+                previousX + minimumColumnSpacing + ornamentWidth,
+              );
         columns.add(GrandStaffBeatColumn(beat: beat, x: x));
         previousX = x;
       }
@@ -138,10 +157,13 @@ class GrandStaffLayoutEngine {
       );
       measureDurations.add(nominalDuration);
       final proportionalEnd =
-          measureStartX + contentInset * 2 + nominalDuration * pixelsPerBeat;
+          measureStartX +
+          leadingInset +
+          trailingInset +
+          nominalDuration * pixelsPerBeat;
       final collisionEnd = columns.isEmpty
-          ? measureStartX + contentInset * 2
-          : columns.last.x + contentInset;
+          ? measureStartX + leadingInset + trailingInset
+          : columns.last.x + trailingInset;
       final measureEndX = math.max(proportionalEnd, collisionEnd);
 
       layouts.add(
@@ -152,7 +174,94 @@ class GrandStaffLayoutEngine {
           columns: columns,
         ),
       );
-      currentX = measureEndX + measureSpacing;
+      // Contiguous measures share barlines cleanly without dead outer gaps.
+      currentX = measureEndX;
+    }
+
+    if (exactContentWidth != null && exactContentWidth > 0) {
+      final targetEnd = math.max(
+        headerEndX + staffSpaceSize * 6,
+        exactContentWidth - staffSpaceSize * 2,
+      );
+      final fitted = _fitMeasuresToEndX(
+        layouts: layouts,
+        headerEndX: headerEndX,
+        targetFinalEndX: targetEnd,
+        durations: measureDurations,
+      );
+      return GrandStaffLayout(
+        headerEndX: headerEndX,
+        contentWidth: targetEnd + staffSpaceSize * 2,
+        measures: fitted,
+      );
+    }
+
+    if (visibleMeasuresInViewport != null &&
+        visibleMeasuresInViewport > 0 &&
+        viewportWidth != null &&
+        viewportWidth > 0) {
+      final count = visibleMeasuresInViewport;
+      final usableViewport = math.max(
+        staffSpaceSize * 12,
+        viewportWidth - headerEndX - staffSpaceSize * 2.0,
+      );
+      final standardBeats = math.max(
+        0.5,
+        trebleMeasures.first.timeSignature.beatsPerMeasure,
+      );
+      final beatRatios = List<double>.generate(
+        layouts.length,
+        (i) => (measureDurations[i] / standardBeats).clamp(0.42, 1.35),
+        growable: false,
+      );
+      final initialCount = math.min(count, layouts.length);
+      var initialWeight = 0.0;
+      for (var i = 0; i < initialCount; i++) {
+        initialWeight += beatRatios[i];
+      }
+      if (initialWeight <= 0) initialWeight = initialCount.toDouble();
+      final unitMeasureWidth = math.max(
+        staffSpaceSize * 10,
+        usableViewport / initialWeight,
+      );
+      final ribbonLayouts = <GrandStaffMeasureLayout>[];
+      var xCursor = headerEndX;
+      for (var i = 0; i < layouts.length; i++) {
+        final orig = layouts[i];
+        final origWidth = math.max(1.0, orig.endX - orig.startX);
+        final desiredWidth = unitMeasureWidth * beatRatios[i];
+        final scale = desiredWidth / origWidth;
+        ribbonLayouts.add(
+          GrandStaffMeasureLayout(
+            index: i,
+            startX: xCursor,
+            endX: xCursor + desiredWidth,
+            columns: orig.columns
+                .map(
+                  (col) => GrandStaffBeatColumn(
+                    beat: col.beat,
+                    x: xCursor + (col.x - orig.startX) * scale,
+                  ),
+                )
+                .toList(growable: false),
+          ),
+        );
+        xCursor += desiredWidth;
+      }
+      final ribbonEnd = ribbonLayouts.last.endX;
+      final minEnd = math.max(ribbonEnd, viewportWidth - staffSpaceSize * 2);
+      final finalRibbon = minEnd > ribbonEnd
+          ? _justifyMeasures(
+              ribbonLayouts,
+              minEnd - ribbonEnd,
+              measureDurations,
+            )
+          : ribbonLayouts;
+      return GrandStaffLayout(
+        headerEndX: headerEndX,
+        contentWidth: finalRibbon.last.endX + staffSpaceSize * 2,
+        measures: finalRibbon,
+      );
     }
 
     final finalBarlineX = layouts.last.endX;
@@ -171,6 +280,45 @@ class GrandStaffLayoutEngine {
       contentWidth: targetBarlineX + staffSpaceSize * 2,
       measures: justifiedLayouts,
     );
+  }
+
+  static List<GrandStaffMeasureLayout> _fitMeasuresToEndX({
+    required List<GrandStaffMeasureLayout> layouts,
+    required double headerEndX,
+    required double targetFinalEndX,
+    required List<double> durations,
+  }) {
+    if (layouts.isEmpty) return layouts;
+    final availableForMeasures = math.max(
+      40.0,
+      targetFinalEndX - headerEndX,
+    );
+    final totalDuration = durations.fold<double>(0, (s, v) => s + v);
+    var cursorX = headerEndX;
+    return List<GrandStaffMeasureLayout>.generate(layouts.length, (i) {
+      final orig = layouts[i];
+      final origWidth = math.max(1.0, orig.endX - orig.startX);
+      final weight = totalDuration <= 0
+          ? 1.0 / layouts.length
+          : durations[i] / totalDuration;
+      final newWidth = math.max(24.0, availableForMeasures * weight);
+      final scale = newWidth / origWidth;
+      final fitted = GrandStaffMeasureLayout(
+        index: orig.index,
+        startX: cursorX,
+        endX: cursorX + newWidth,
+        columns: orig.columns
+            .map(
+              (col) => GrandStaffBeatColumn(
+                beat: col.beat,
+                x: cursorX + (col.x - orig.startX) * scale,
+              ),
+            )
+            .toList(growable: false),
+      );
+      cursorX += newWidth;
+      return fitted;
+    }, growable: false);
   }
 
   static List<GrandStaffMeasureLayout> _justifyMeasures(

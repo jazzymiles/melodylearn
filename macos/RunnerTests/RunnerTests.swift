@@ -58,6 +58,76 @@ class RunnerTests: XCTestCase {
     )
   }
 
+  func testBundleHasNoQuarantineAttributesAndValidFrameworkSymlinks() throws {
+    let fileManager = FileManager.default
+    let bundleURL = Bundle.main.bundleURL
+    var quarantinedPaths: [String] = []
+
+    var urlsToInspect = [bundleURL]
+    let enumerator = try XCTUnwrap(
+      fileManager.enumerator(at: bundleURL, includingPropertiesForKeys: [.isSymbolicLinkKey])
+    )
+    for case let itemURL as URL in enumerator {
+      urlsToInspect.append(itemURL)
+    }
+
+    for itemURL in urlsToInspect {
+      let hasQuarantine = itemURL.withUnsafeFileSystemRepresentation { path -> Bool in
+        guard let path else { return false }
+        return getxattr(path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW) >= 0
+      }
+      if hasQuarantine {
+        quarantinedPaths.append(itemURL.path)
+      }
+    }
+    XCTAssertTrue(
+      quarantinedPaths.isEmpty,
+      "ITMS-91109: Found com.apple.quarantine on bundled items: \(quarantinedPaths)"
+    )
+
+    let frameworksURL = try XCTUnwrap(Bundle.main.privateFrameworksURL)
+    let frameworks = try fileManager.contentsOfDirectory(
+      at: frameworksURL,
+      includingPropertiesForKeys: nil
+    ).filter { $0.pathExtension == "framework" }
+
+    XCTAssertTrue(
+      frameworks.contains { $0.lastPathComponent == "objective_c.framework" },
+      "Expected objective_c.framework inside Contents/Frameworks."
+    )
+
+    for frameworkURL in frameworks {
+      let name = frameworkURL.lastPathComponent
+      let currentLink = frameworkURL.appendingPathComponent("Versions/Current").path
+      XCTAssertEqual(
+        try fileManager.destinationOfSymbolicLink(atPath: currentLink),
+        "A",
+        "\(name)/Versions/Current must point to A."
+      )
+
+      let currentResources = frameworkURL.appendingPathComponent("Versions/Current/Resources").path
+      if fileManager.fileExists(atPath: currentResources) {
+        let resourcesLink = frameworkURL.appendingPathComponent("Resources").path
+        XCTAssertEqual(
+          try fileManager.destinationOfSymbolicLink(atPath: resourcesLink),
+          "Versions/Current/Resources",
+          "ITMS-90291: \(name)/Resources must point to Versions/Current/Resources."
+        )
+      }
+
+      let binaryName = frameworkURL.deletingPathExtension().lastPathComponent
+      let currentBinary = frameworkURL.appendingPathComponent("Versions/Current/\(binaryName)").path
+      if fileManager.fileExists(atPath: currentBinary) {
+        let binaryLink = frameworkURL.appendingPathComponent(binaryName).path
+        XCTAssertEqual(
+          try fileManager.destinationOfSymbolicLink(atPath: binaryLink),
+          "Versions/Current/\(binaryName)",
+          "\(name)/\(binaryName) must point to Versions/Current/\(binaryName)."
+        )
+      }
+    }
+  }
+
   private func rasterize(_ image: NSImage, size: Int) throws -> Data {
     let bitmap = try XCTUnwrap(NSBitmapImageRep(
       bitmapDataPlanes: nil,

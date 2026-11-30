@@ -36,6 +36,10 @@ class SightReadingStaffPainter extends CustomPainter {
     required this.lineColor,
     required this.noteColor,
     required this.targetHighlightColor,
+    this.bassHighlightColor,
+    this.grandStaff = false,
+    this.minStaffPosition = 0,
+    this.maxStaffPosition = 8,
     this.highlightTarget = false,
     this.secondaryPitch,
     this.secondaryNoteColor,
@@ -48,6 +52,10 @@ class SightReadingStaffPainter extends CustomPainter {
   final Color lineColor;
   final Color noteColor;
   final Color targetHighlightColor;
+  final Color? bassHighlightColor;
+  final bool grandStaff;
+  final int minStaffPosition;
+  final int maxStaffPosition;
   final bool highlightTarget;
   final TrainerPitch? secondaryPitch;
   final Color? secondaryNoteColor;
@@ -56,14 +64,27 @@ class SightReadingStaffPainter extends CustomPainter {
   static const _headWidth = 1.18;
   static const _stemLength = 3.35;
   static const _stemAnchor = 0.168;
+  // Flat signs rise furthest above a note; sharps and naturals reach lowest.
+  static const _maxAscent = 1.76;
+  static const _maxDescent = 1.4;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    if (grandStaff) {
+      _paintGrandStaff(canvas, size);
+      return;
+    }
 
     final horizontalPadding = size.width * 0.055;
     final staffWidth = size.width - horizontalPadding * 2;
-    final halfHeightInGaps = _halfHeightInGaps();
+    final halfHeightInGaps = math.max(
+      4.65,
+      math.max(
+        (4 - minStaffPosition) / 2 + _maxDescent,
+        (maxStaffPosition - 4) / 2 + _maxAscent,
+      ),
+    );
     final verticalPadding = math.min(8.0, size.height * 0.04);
     final lineGap = math.min(
       22.0,
@@ -134,29 +155,41 @@ class SightReadingStaffPainter extends CustomPainter {
     final currentNote = note;
     if (currentNote != null) {
       final activeColor = highlightTarget ? targetHighlightColor : noteColor;
-      if (highlightTarget) {
-        final targetY = _yForPosition(
-          currentNote.staffPosition,
-          bottomLineY,
-          lineGap,
+      if (!currentNote.isPolyphonic) {
+        if (highlightTarget) {
+          final targetY = _yForPosition(
+            currentNote.staffPosition,
+            bottomLineY,
+            lineGap,
+          );
+          canvas.drawCircle(
+            Offset(baseNoteX, targetY),
+            lineGap * 1.15,
+            Paint()..color = targetHighlightColor.withValues(alpha: 0.16),
+          );
+        }
+        _drawNote(
+          canvas,
+          noteX: baseNoteX,
+          bottomLineY: bottomLineY,
+          lineGap: lineGap,
+          pitch: currentNote.pitch,
+          staffPosition: currentNote.staffPosition,
+          color: activeColor,
+          drawStem: true,
+          drawGhostRing: false,
         );
-        canvas.drawCircle(
-          Offset(baseNoteX, targetY),
-          lineGap * 1.15,
-          Paint()..color = targetHighlightColor.withValues(alpha: 0.16),
+      } else {
+        _drawChordGroup(
+          canvas,
+          voices: currentNote.allNotes,
+          noteX: baseNoteX,
+          bottomLineY: bottomLineY,
+          lineGap: lineGap,
+          color: activeColor,
+          highlightHalo: highlightTarget,
         );
       }
-      _drawNote(
-        canvas,
-        noteX: baseNoteX,
-        bottomLineY: bottomLineY,
-        lineGap: lineGap,
-        pitch: currentNote.pitch,
-        staffPosition: currentNote.staffPosition,
-        color: activeColor,
-        drawStem: true,
-        drawGhostRing: false,
-      );
     }
 
     final played = secondaryPitch;
@@ -164,7 +197,11 @@ class SightReadingStaffPainter extends CustomPainter {
       final secondaryX = currentNote == null
           ? baseNoteX
           : baseNoteX + math.min(lineGap * 3.8, staffWidth * 0.19);
-      final playedPos = staffPositionForTrainerPitch(played, clef);
+      final playedPosition = staffPositionForTrainerPitch(played, clef);
+      // Keep the pitch spelling of an off-screen response and mark its register.
+      final halfVisible = (size.height / 2 - verticalPadding) / lineGap;
+      final octaves = _octavesOutsideView(played, playedPosition, halfVisible);
+      final playedPos = playedPosition - octaves * 7;
       final playedColor = secondaryNoteColor ?? targetHighlightColor;
 
       if (secondaryIsError && currentNote != null) {
@@ -193,7 +230,306 @@ class SightReadingStaffPainter extends CustomPainter {
         drawStem: !secondaryIsError,
         drawGhostRing: secondaryIsError,
       );
+      if (octaves != 0) {
+        final number = 7 * octaves.abs() + 1;
+        final suffix = octaves.abs() == 1 ? 'v' : 'm';
+        final label = TextPainter(
+          text: TextSpan(
+            text: '$number$suffix${octaves > 0 ? 'a' : 'b'}',
+            style: TextStyle(
+              color: playedColor,
+              fontSize: lineGap,
+              fontWeight: FontWeight.w600,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final y = _yForPosition(playedPos, bottomLineY, lineGap);
+        label.paint(
+          canvas,
+          Offset(secondaryX + lineGap * 1.2, y - label.height / 2),
+        );
+        label.dispose();
+      }
     }
+  }
+
+  int _octavesOutsideView(
+    TrainerPitch pitch,
+    int position,
+    double halfVisible,
+  ) {
+    final accidental = writtenAccidentalInKey(pitch, keySignature);
+    final (ascent, descent) = switch (accidental) {
+      null => (0.75, 0.75),
+      '♭' => (_maxAscent, 0.75),
+      _ => (_maxDescent, _maxDescent),
+    };
+    // The middle line is staff position 4; each line gap spans two positions.
+    final highest = (4 + 2 * (halfVisible - ascent) + 1e-9).floor();
+    final lowest = (4 - 2 * (halfVisible - descent) - 1e-9).ceil();
+    if (position > highest) return ((position - highest) / 7).ceil();
+    if (position < lowest) return -((lowest - position) / 7).ceil();
+    return 0;
+  }
+
+  void _paintGrandStaff(Canvas canvas, Size size) {
+    final horizontalPadding = size.width * 0.06;
+    final staffWidth = size.width - horizontalPadding * 2;
+    final extraTop = math.max(1.6, (maxStaffPosition - 8) / 2 + 1.2);
+    final extraBottom = math.max(1.6, (0 - minStaffPosition) / 2 + 1.2);
+    // Total vertical span in lineGaps: extraTop + 4 (treble) + 3.4 (gap) + 4 (bass) + extraBottom
+    final totalGaps = extraTop + 4.0 + 3.4 + 4.0 + extraBottom;
+    final lineGap = math.min(
+      15.5,
+      math.min(size.height / totalGaps, staffWidth / 22),
+    );
+    if (lineGap <= 0) return;
+
+    final systemHeight = (4.0 + 3.4 + 4.0) * lineGap;
+    final trebleTopY = (size.height - systemHeight) / 2;
+    final trebleBottomY = trebleTopY + 4.0 * lineGap;
+    final bassTopY = trebleBottomY + 3.4 * lineGap;
+    final bassBottomY = bassTopY + 4.0 * lineGap;
+    final leftX = horizontalPadding;
+    final rightX = size.width - horizontalPadding;
+
+    final staffPaint = Paint()
+      ..color = lineColor.withValues(alpha: 0.44)
+      ..strokeWidth = 1.0;
+    for (var pos = 0; pos <= 8; pos += 2) {
+      final ty = _yForPosition(pos, trebleBottomY, lineGap);
+      final by = _yForPosition(pos, bassBottomY, lineGap);
+      canvas.drawLine(Offset(leftX, ty), Offset(rightX, ty), staffPaint);
+      canvas.drawLine(Offset(leftX, by), Offset(rightX, by), staffPaint);
+    }
+
+    // Left brace & system barline + right double barline
+    final thinBarPaint = Paint()
+      ..color = lineColor.withValues(alpha: 0.58)
+      ..strokeWidth = 1.15;
+    final thickBarPaint = Paint()
+      ..color = lineColor.withValues(alpha: 0.68)
+      ..strokeWidth = math.max(2.0, lineGap * 0.14);
+    canvas.drawLine(
+      Offset(leftX, trebleTopY),
+      Offset(leftX, bassBottomY),
+      thinBarPaint,
+    );
+    final bracePath = Path()
+      ..moveTo(leftX - 3, trebleTopY)
+      ..quadraticBezierTo(
+        leftX - lineGap * 0.9,
+        (trebleTopY + bassBottomY) / 2 - lineGap * 1.4,
+        leftX - lineGap * 0.95,
+        (trebleTopY + bassBottomY) / 2,
+      )
+      ..quadraticBezierTo(
+        leftX - lineGap * 0.9,
+        (trebleTopY + bassBottomY) / 2 + lineGap * 1.4,
+        leftX - 3,
+        bassBottomY,
+      );
+    canvas.drawPath(
+      bracePath,
+      Paint()
+        ..color = lineColor.withValues(alpha: 0.62)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+    final doubleBarGap = math.max(3.2, lineGap * 0.22);
+    canvas.drawLine(
+      Offset(rightX - doubleBarGap, trebleTopY),
+      Offset(rightX - doubleBarGap, bassBottomY),
+      thinBarPaint,
+    );
+    canvas.drawLine(
+      Offset(rightX, trebleTopY),
+      Offset(rightX, bassBottomY),
+      thickBarPaint,
+    );
+
+    for (final (staffClef, bottomY) in [
+      (TrainerClef.treble, trebleBottomY),
+      (TrainerClef.bass, bassBottomY),
+    ]) {
+      _drawGlyph(
+        canvas,
+        glyph: _SmuflGlyphs.clef(staffClef),
+        lineGap: lineGap,
+        origin: Offset(
+          leftX + lineGap * 0.38,
+          _yForPosition(staffClef.glyphAnchorPosition, bottomY, lineGap),
+        ),
+        color: noteColor,
+      );
+      _drawKeySignatureForClef(
+        canvas,
+        staffClef: staffClef,
+        originX: leftX + lineGap * 3.9,
+        bottomLineY: bottomY,
+        lineGap: lineGap,
+      );
+    }
+
+    final baseNoteX = leftX + staffWidth * 0.56;
+    final currentNote = note;
+    if (currentNote != null) {
+      final trebleVoices = currentNote.allNotes
+          .where((v) => !v.clef.isLowerRegister)
+          .toList();
+      final bassVoices = currentNote.allNotes
+          .where((v) => v.clef.isLowerRegister)
+          .toList();
+      if (trebleVoices.isNotEmpty) {
+        _drawChordGroup(
+          canvas,
+          voices: trebleVoices,
+          noteX: baseNoteX,
+          bottomLineY: trebleBottomY,
+          lineGap: lineGap,
+          color: highlightTarget ? targetHighlightColor : noteColor,
+          highlightHalo: highlightTarget,
+        );
+      }
+      if (bassVoices.isNotEmpty) {
+        final bassCol = bassHighlightColor ?? targetHighlightColor;
+        _drawChordGroup(
+          canvas,
+          voices: bassVoices,
+          noteX: baseNoteX,
+          bottomLineY: bassBottomY,
+          lineGap: lineGap,
+          color: highlightTarget ? bassCol : noteColor,
+          highlightHalo: highlightTarget,
+        );
+      }
+    }
+
+    final played = secondaryPitch;
+    if (played != null) {
+      final secondaryX = baseNoteX + math.min(lineGap * 3.8, staffWidth * 0.19);
+      final onBass = played.midiNumber < 60;
+      final staffClef = onBass ? TrainerClef.bass : TrainerClef.treble;
+      final bottomY = onBass ? bassBottomY : trebleBottomY;
+      final pos = staffPositionForTrainerPitch(played, staffClef).clamp(-8, 16);
+      final playedColor = secondaryNoteColor ?? targetHighlightColor;
+      _drawNote(
+        canvas,
+        noteX: secondaryX,
+        bottomLineY: bottomY,
+        lineGap: lineGap,
+        pitch: played,
+        staffPosition: pos,
+        color: playedColor,
+        drawStem: !secondaryIsError,
+        drawGhostRing: secondaryIsError,
+      );
+    }
+  }
+
+  void _drawChordGroup(
+    Canvas canvas, {
+    required List<TrainerVoicedNote> voices,
+    required double noteX,
+    required double bottomLineY,
+    required double lineGap,
+    required Color color,
+    required bool highlightHalo,
+  }) {
+    final sorted = [...voices]
+      ..sort((a, b) => a.staffPosition.compareTo(b.staffPosition));
+    final minPos = sorted.first.staffPosition;
+    final maxPos = sorted.last.staffPosition;
+    final avgPos =
+        sorted.fold<int>(0, (s, v) => s + v.staffPosition) / sorted.length;
+    final stemUp = avgPos < 4;
+
+    if (highlightHalo) {
+      final midY = _yForPosition(((minPos + maxPos) ~/ 2), bottomLineY, lineGap);
+      canvas.drawCircle(
+        Offset(noteX, midY),
+        lineGap * (1.2 + (maxPos - minPos) * 0.18),
+        Paint()..color = color.withValues(alpha: 0.14),
+      );
+    }
+
+    _drawLedgerLines(
+      canvas,
+      noteX: noteX,
+      bottomLineY: bottomLineY,
+      lineGap: lineGap,
+      staffPosition: minPos,
+    );
+    _drawLedgerLines(
+      canvas,
+      noteX: noteX,
+      bottomLineY: bottomLineY,
+      lineGap: lineGap,
+      staffPosition: maxPos,
+    );
+
+    final halfHeadWidth = lineGap * _headWidth / 2;
+    var prevShifted = false;
+    int? prevPos;
+    var accSlot = 0;
+
+    for (final v in sorted) {
+      final isSecond =
+          prevPos != null && (v.staffPosition - prevPos).abs() == 1;
+      final shifted = isSecond && !prevShifted;
+      prevShifted = shifted;
+      prevPos = v.staffPosition;
+
+      final headX = shifted
+          ? noteX + (stemUp ? 1 : -1) * lineGap * _headWidth * 0.92
+          : noteX;
+      final y = _yForPosition(v.staffPosition, bottomLineY, lineGap);
+
+      final acc = writtenAccidentalInKey(v.pitch, keySignature);
+      if (acc != null) {
+        _drawGlyph(
+          canvas,
+          glyph: _SmuflGlyphs.accidental(acc),
+          lineGap: lineGap,
+          origin: Offset(noteX - lineGap * (2.0 + (accSlot % 2) * 0.95), y),
+          color: color,
+        );
+        accSlot++;
+      }
+
+      _drawGlyph(
+        canvas,
+        glyph: _SmuflGlyphs.noteheadBlack,
+        lineGap: lineGap,
+        origin: Offset(headX - halfHeadWidth, y),
+        color: color,
+      );
+    }
+
+    final stemWidth = math.min(1.35, lineGap * 0.09);
+    final stemX = stemUp
+        ? noteX + halfHeadWidth - stemWidth / 2
+        : noteX - halfHeadWidth + stemWidth / 2;
+    final startY = _yForPosition(
+      stemUp ? minPos : maxPos,
+      bottomLineY,
+      lineGap,
+    ) + (stemUp ? -1 : 1) * lineGap * _stemAnchor;
+    final endY = _yForPosition(
+      stemUp ? maxPos : minPos,
+      bottomLineY,
+      lineGap,
+    ) + (stemUp ? -1 : 1) * lineGap * _stemLength;
+    canvas.drawLine(
+      Offset(stemX, startY),
+      Offset(stemX, endY),
+      Paint()
+        ..color = color
+        ..strokeWidth = stemWidth
+        ..strokeCap = StrokeCap.butt,
+    );
   }
 
   void _drawKeySignature(
@@ -201,10 +537,24 @@ class SightReadingStaffPainter extends CustomPainter {
     required double originX,
     required double bottomLineY,
     required double lineGap,
+  }) => _drawKeySignatureForClef(
+    canvas,
+    staffClef: clef,
+    originX: originX,
+    bottomLineY: bottomLineY,
+    lineGap: lineGap,
+  );
+
+  void _drawKeySignatureForClef(
+    Canvas canvas, {
+    required TrainerClef staffClef,
+    required double originX,
+    required double bottomLineY,
+    required double lineGap,
   }) {
     final positions = keySignature > 0
-        ? clef.sharpPositions
-        : clef.flatPositions;
+        ? staffClef.sharpPositions
+        : staffClef.flatPositions;
     for (var i = 0; i < keySignature.abs(); i++) {
       _drawGlyph(
         canvas,
@@ -345,44 +695,6 @@ class SightReadingStaffPainter extends CustomPainter {
     }
   }
 
-  double _halfHeightInGaps() {
-    var halfHeight = 4.65;
-    void includeNote(TrainerPitch pitch, int position, {required bool hasStem}) {
-      final y = (4 - position) / 2;
-      var top = y - 0.65;
-      var bottom = y + 0.65;
-      if (hasStem) {
-        if (position < 4) {
-          top = math.min(top, y - _stemLength);
-        } else {
-          bottom = math.max(bottom, y + _stemLength);
-        }
-      }
-      final acc = writtenAccidentalInKey(pitch, keySignature);
-      if (acc != null) {
-        final ascent = acc == '♭' ? 1.76 : 1.4;
-        final descent = acc == '♭' ? 0.7 : 1.4;
-        top = math.min(top, y - ascent);
-        bottom = math.max(bottom, y + descent);
-      }
-      halfHeight = math.max(halfHeight, math.max(top.abs(), bottom.abs()));
-    }
-
-    final currentNote = note;
-    if (currentNote != null) {
-      includeNote(currentNote.pitch, currentNote.staffPosition, hasStem: true);
-    }
-    final played = secondaryPitch;
-    if (played != null) {
-      includeNote(
-        played,
-        staffPositionForTrainerPitch(played, clef),
-        hasStem: !secondaryIsError,
-      );
-    }
-    return halfHeight;
-  }
-
   void _drawGlyph(
     Canvas canvas, {
     required String glyph,
@@ -414,7 +726,11 @@ class SightReadingStaffPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant SightReadingStaffPainter oldDelegate) =>
       clef != oldDelegate.clef ||
+      grandStaff != oldDelegate.grandStaff ||
+      bassHighlightColor != oldDelegate.bassHighlightColor ||
       keySignature != oldDelegate.keySignature ||
+      minStaffPosition != oldDelegate.minStaffPosition ||
+      maxStaffPosition != oldDelegate.maxStaffPosition ||
       note != oldDelegate.note ||
       lineColor != oldDelegate.lineColor ||
       noteColor != oldDelegate.noteColor ||

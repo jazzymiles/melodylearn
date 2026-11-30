@@ -100,12 +100,15 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
         result(FlutterError(code: "AUDIO_ENGINE_START_FAILED", message: "Failed to start audio engine: \(error.localizedDescription)", details: nil))
         return
       }
+      let isPercussion = bank == 128
+      let bankMSB = UInt8(isPercussion ? kAUSampler_DefaultPercussionBankMSB : kAUSampler_DefaultMelodicBankMSB)
+      let bankLSB = UInt8(clamping: isPercussion ? 0 : bank)
       do {
         try sampler.loadSoundBankInstrument(
           at: url,
           program: UInt8(clamping: program),
-          bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
-          bankLSB: UInt8(clamping: bank)
+          bankMSB: bankMSB,
+          bankLSB: bankLSB
         )
       } catch {
         audioEngine.stop()
@@ -135,12 +138,15 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
         result(FlutterError(code: "SOUND_FONT_NOT_FOUND", message: "Soundfont not found", details: nil))
         return
       }
+      let isPercussion = bank == 128 || channel == 9
+      let bankMSB = UInt8(isPercussion ? kAUSampler_DefaultPercussionBankMSB : kAUSampler_DefaultMelodicBankMSB)
+      let bankLSB = UInt8(clamping: isPercussion ? 0 : bank)
       do {
         try soundfontSampler.loadSoundBankInstrument(
           at: soundfontUrl,
           program: UInt8(clamping: program),
-          bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
-          bankLSB: UInt8(clamping: bank)
+          bankMSB: bankMSB,
+          bankLSB: bankLSB
         )
       } catch {
         result(FlutterError(code: "SOUND_FONT_LOAD_FAILED", message: "Failed to load soundfont: \(error.localizedDescription)", details: nil))
@@ -148,8 +154,8 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
       }
       soundfontSampler.sendProgramChange(
         UInt8(clamping: program),
-        bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
-        bankLSB: UInt8(clamping: bank),
+        bankMSB: bankMSB,
+        bankLSB: bankLSB,
         onChannel: UInt8(channel)
       )
       result(nil)

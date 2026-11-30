@@ -8,10 +8,12 @@ class TimeSignature {
   /// Note value that gets one beat (denominator)
   /// 2 = half note, 4 = quarter note, 8 = eighth note, etc.
   final int beatUnit;
+  final bool visible;
 
   const TimeSignature({
     required this.beats,
     required this.beatUnit,
+    this.visible = true,
   }) : assert(beats > 0, 'Beats must be positive'),
         assert(beatUnit == 1 || beatUnit == 2 || beatUnit == 4 ||
             beatUnit == 8 || beatUnit == 16 || beatUnit == 32,
@@ -54,8 +56,9 @@ class TimeSignature {
       identical(this, other) ||
           other is TimeSignature &&
               beats == other.beats &&
-              beatUnit == other.beatUnit;
+              beatUnit == other.beatUnit &&
+              visible == other.visible;
 
   @override
-  int get hashCode => Object.hash(beats, beatUnit);
+  int get hashCode => Object.hash(beats, beatUnit, visible);
 }
