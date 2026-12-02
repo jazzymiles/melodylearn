@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import '../models/note.dart';
 import '../models/measure.dart';
+import '../models/notation_style.dart';
 import '../geometry/staff_position.dart';
 import '../playback/playback_controller.dart';
 import '../rendering/notation_painter.dart';
@@ -11,6 +12,7 @@ import '../rendering/notation_painter.dart';
 class NotationConfig {
   final String fontFamilyMain;
   final String fontFamilyAccidentals;
+  final NotationStyle? notationStyle;
 
   /// Size of staff space in pixels
   final double staffSpaceSize;
@@ -59,6 +61,7 @@ class NotationConfig {
     this.measureSpacing = 40.0,
     this.fontFamilyMain = 'Bravura',
     this.fontFamilyAccidentals = 'Petaluma',
+    this.notationStyle,
   });
 
   NotationConfig copyWith({
@@ -75,6 +78,7 @@ class NotationConfig {
     double? measureSpacing,
     String? fontFamilyMain,
     String? fontFamilyAccidentals,
+    NotationStyle? notationStyle,
   }) {
     return NotationConfig(
       staffSpaceSize: staffSpaceSize ?? this.staffSpaceSize,
@@ -90,8 +94,46 @@ class NotationConfig {
       measureSpacing: measureSpacing ?? this.measureSpacing,
       fontFamilyMain: fontFamilyMain ?? this.fontFamilyMain,
       fontFamilyAccidentals: fontFamilyAccidentals ?? this.fontFamilyAccidentals,
+      notationStyle: notationStyle ?? this.notationStyle,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NotationConfig &&
+          staffSpaceSize == other.staffSpaceSize &&
+          staffLineColor == other.staffLineColor &&
+          noteColor == other.noteColor &&
+          activeNoteColor == other.activeNoteColor &&
+          clef == other.clef &&
+          width == other.width &&
+          height == other.height &&
+          padding == other.padding &&
+          noteWidth == other.noteWidth &&
+          leftMargin == other.leftMargin &&
+          measureSpacing == other.measureSpacing &&
+          fontFamilyMain == other.fontFamilyMain &&
+          fontFamilyAccidentals == other.fontFamilyAccidentals &&
+          notationStyle == other.notationStyle;
+
+  @override
+  int get hashCode => Object.hash(
+    staffSpaceSize,
+    staffLineColor,
+    noteColor,
+    activeNoteColor,
+    clef,
+    width,
+    height,
+    padding,
+    noteWidth,
+    leftMargin,
+    measureSpacing,
+    fontFamilyMain,
+    fontFamilyAccidentals,
+    notationStyle,
+  );
 }
 
 /// Widget that displays musical notation

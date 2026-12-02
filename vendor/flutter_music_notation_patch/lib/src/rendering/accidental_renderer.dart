@@ -29,7 +29,8 @@ class AccidentalRenderer {
       codepoint,
       staffSpaceSize,
     ).width;
-    final noteheadWidth = StaffUnits.noteheadWidth.toPixels(staffSpaceSize);
+    final noteheadWidth =
+        GlyphProvider.activeNoteheadWidthSpaces * staffSpaceSize;
     final padding = StaffUnits.accidentalPadding.toPixels(staffSpaceSize);
     final x =
         noteheadCenter.dx -

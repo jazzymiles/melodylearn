@@ -6,6 +6,7 @@ import 'package:flutter_music_notation/flutter_music_notation.dart' as notation;
 import '../../models/piece.dart';
 import '../../models/music_helpers.dart';
 import '../../app/design_tokens.dart';
+import '../../app/studio_preferences.dart';
 
 class MusicNotationScoreView extends StatefulWidget {
   const MusicNotationScoreView({
@@ -196,6 +197,7 @@ class _MusicNotationScoreViewState extends State<MusicNotationScoreView>
     final showTargets = widget.showTargets;
     final playbackNotes = widget.playbackNotes;
     final palette = AppPalette.of(context);
+    final notationStyle = StudioScope.maybeOf(context)?.notationStyle;
     return LayoutBuilder(
       builder: (context, constraints) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -273,13 +275,13 @@ class _MusicNotationScoreViewState extends State<MusicNotationScoreView>
         final double staffSpace;
         if (!widget.sheetView) {
           rowHeight = availableBodyHeight.clamp(156.0, 350.0);
-          staffSpace = (rowHeight / 23.0).clamp(7.0, 12.0);
+          staffSpace = (rowHeight / 20.8).clamp(7.5, 13.4);
         } else {
           rowHeight = ((availableBodyHeight - rowGap) / 2.0).clamp(
             112.0,
             248.0,
           );
-          staffSpace = (rowHeight / 20.5).clamp(5.8, 9.8);
+          staffSpace = (rowHeight / 18.4).clamp(6.6, 11.0);
         }
         final rowStride = rowHeight + rowGap;
 
@@ -313,10 +315,11 @@ class _MusicNotationScoreViewState extends State<MusicNotationScoreView>
           noteWidth: 54,
           measureSpacing: 18,
           noteColor: palette.text,
-          staffLineColor: palette.textMuted.withValues(alpha: 0.45),
+          staffLineColor: palette.textMuted.withValues(alpha: 0.62),
           activeNoteColor: playbackNotes.isEmpty
               ? palette.target
               : palette.primary,
+          notationStyle: notationStyle,
         );
 
         Widget buildSystemRow(_ScoreNotationModel model, int rowIndex) {

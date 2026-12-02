@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../models/note.dart';
 import '../models/measure.dart';
 import '../geometry/staff_position.dart';
-import '../geometry/staff_units.dart';
 import 'accidental_state.dart';
 import 'notehead_renderer.dart';
 import 'stem_renderer.dart';
@@ -14,6 +13,7 @@ import 'staff_renderer.dart';
 import 'dot_renderer.dart';
 import 'rest_renderer.dart';
 import 'flag_renderer.dart';
+import 'glyph_provider.dart';
 
 /// High-level renderer that combines notehead, stem, accidental, flags, and dots.
 class NoteRenderer {
@@ -236,7 +236,7 @@ class NoteRenderer {
         StemRenderer.determineStemDirectionForChord(positions);
     final stemUp = stemDirection != StemDirection.down;
 
-    final headWidth = StaffUnits.noteheadWidth.toPixels(staffSpaceSize);
+    final headWidth = GlyphProvider.activeNoteheadWidthSpaces * staffSpaceSize;
     final secondShift =
         (headWidth - stemRenderer.effectiveThickness) * (stemUp ? 1.0 : -1.0);
 
@@ -352,12 +352,15 @@ class NoteRenderer {
     required bool isActive,
     int stackIndex = 0,
   }) {
-    final fontSize = (staffSpaceSize * 1.18).clamp(8.5, 13.0);
+    final labelFamily = GlyphProvider.currentStyle.labelFontFamily;
+    final fontSize =
+        (staffSpaceSize * (labelFamily != null ? 1.34 : 1.18)).clamp(8.5, 14.5);
     final tp = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontFamily: 'Arial',
+          fontFamily: labelFamily ?? 'Arial',
+          package: labelFamily != null ? GlyphProvider.packageName : null,
           fontSize: fontSize,
           fontWeight: FontWeight.w600,
           color: (isActive ? activeColor : color).withValues(alpha: 0.88),

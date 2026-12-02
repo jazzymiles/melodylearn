@@ -23,12 +23,45 @@ flutter:
     - family: Bravura
       fonts:
         - asset: assets/fonts/Bravura.otf
+    - family: BravuraText
+      fonts:
+        - asset: assets/fonts/BravuraText.otf
     - family: Petaluma
       fonts:
         - asset: assets/fonts/Petaluma.otf
-
-
-  # To add assets to your package, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+    - family: PetalumaText
+      fonts:
+        - asset: assets/fonts/PetalumaText.otf
+    - family: PetalumaScript
+      fonts:
+        - asset: assets/fonts/PetalumaScript.otf
+    - family: Leland
+      fonts:
+        - asset: assets/fonts/Leland.otf
+    - family: LelandText
+      fonts:
+        - asset: assets/fonts/LelandText.otf
+    - family: Gonville11
+      fonts:
+        - asset: assets/fonts/Gonville-11.otf
+    - family: Gonville18
+      fonts:
+        - asset: assets/fonts/Gonville-18.otf
+    - family: Gonville26
+      fonts:
+        - asset: assets/fonts/Gonville-26.otf
+    - family: Gootville
+      fonts:
+        - asset: assets/fonts/Gootville.otf
+    - family: GootvilleText
+      fonts:
+        - asset: assets/fonts/GootvilleText.otf
+    - family: NotoMusic
+      fonts:
+        - asset: assets/fonts/NotoMusic-Regular.ttf
+    - family: Symbola
+      fonts:
+        - asset: assets/fonts/Symbola-13.otf
+    - family: SymbolaClassic
+      fonts:
+        - asset: assets/fonts/Symbola-11.ttf

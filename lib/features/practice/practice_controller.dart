@@ -651,6 +651,7 @@ class PracticeController extends ChangeNotifier {
       pianoRollVisible: snap.pianoRollVisible,
       sheetView: snap.sheetView,
       scoreViewMode: snap.scoreViewMode,
+      notationStyle: snap.notationStyle,
     );
     soundfont.selectedProgram = snap.selectedInstrumentProgram;
     workspace = snap.workspace;
@@ -783,6 +784,7 @@ class PracticeController extends ChangeNotifier {
       pianoRollVisible: prefs?.pianoRollVisible ?? false,
       sheetView: prefs?.sheetView ?? false,
       scoreViewMode: prefs?.scoreViewMode ?? ScoreViewMode.singleLine,
+      notationStyle: prefs?.notationStyle ?? const StudioSnapshot().notationStyle,
       workspace: workspace,
       soundfontEnabled: soundfontEnabled,
       accompanimentEnabled: accompanimentEnabled,

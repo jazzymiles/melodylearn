@@ -1,4 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_music_notation/flutter_music_notation.dart'
+    show NotationStyle;
 import 'l10n_messages.dart';
 
 class L10n {
@@ -359,4 +361,24 @@ class L10n {
   static String get measuresPerLine => _text('measuresPerLine');
   static String get accompanimentSound => _text('accompanimentSound');
   static String get accompanimentMuted => _text('accompanimentMuted');
+  static String get musicFontHeader => _text('musicFontHeader');
+  static String get musicFontCaption => _text('musicFontCaption');
+  static String get musicFontVariantHeader => _text('musicFontVariantHeader');
+  static String notationVariantName(NotationStyle style) => switch (style) {
+    NotationStyle.bravura ||
+    NotationStyle.petaluma ||
+    NotationStyle.leland ||
+    NotationStyle.notoMusic => _text('variantRegular'),
+    NotationStyle.bravuraText ||
+    NotationStyle.petalumaText ||
+    NotationStyle.lelandText => _text('variantText'),
+    NotationStyle.petalumaScript => _text('variantScript'),
+    NotationStyle.gonville11 => _text('variantGonville11'),
+    NotationStyle.gonville18 => _text('variantGonville18'),
+    NotationStyle.gonville26 => _text('variantGonville26'),
+    NotationStyle.gootville => _text('variantGootville'),
+    NotationStyle.gootvilleText => _text('variantGootvilleText'),
+    NotationStyle.symbola => _text('variantSymbolaV13'),
+    NotationStyle.symbolaClassic => _text('variantSymbolaClassic'),
+  };
 }

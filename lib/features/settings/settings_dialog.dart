@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_midi_command/flutter_midi_command.dart';
+import 'package:flutter_music_notation/flutter_music_notation.dart'
+    show GlyphProvider, MusicFontFamily, NotationStyle;
 import '../../app/accessible_icon_button.dart';
 import '../../app/design_tokens.dart';
 import '../../app/l10n.dart';
@@ -740,6 +742,103 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
           onChanged: preferences.setPianoRollVisible,
           settingKey: 'settings-piano-roll',
         ),
+        const SizedBox(height: 24),
+        const Divider(height: 1),
+        const SizedBox(height: 20),
+        _musicFontSelector(context, preferences),
+      ],
+    );
+  }
+
+  Widget _musicFontSelector(
+    BuildContext context,
+    StudioPreferences preferences,
+  ) {
+    final colors = AppPalette.of(context);
+    final activeFamily = preferences.musicFontFamily;
+    final activeStyle = preferences.notationStyle;
+    final variants = activeFamily.variants;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(L10n.musicFontHeader),
+        const SizedBox(height: 3),
+        Text(
+          L10n.musicFontCaption,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            for (final family in MusicFontFamily.values)
+              ChoiceChip(
+                key: ValueKey('settings-font-family-${family.name}'),
+                label: Text(
+                  family.displayName,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: activeFamily == family,
+                selectedColor: colors.primaryTint,
+                backgroundColor: colors.controlFill,
+                side: BorderSide(
+                  color: activeFamily == family
+                      ? colors.primary
+                      : colors.border,
+                ),
+                onSelected: (_) => preferences.setMusicFontFamily(family),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          L10n.musicFontVariantHeader,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            for (final variant in variants)
+              ChoiceChip(
+                key: ValueKey('settings-font-variant-${variant.name}'),
+                label: Text(
+                  L10n.notationVariantName(variant),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                selected: activeStyle == variant,
+                selectedColor: colors.primaryTint,
+                backgroundColor: colors.controlFill,
+                side: BorderSide(
+                  color: activeStyle == variant
+                      ? colors.primary
+                      : colors.border,
+                ),
+                onSelected: (_) => preferences.setNotationStyle(variant),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Container(
+          key: const ValueKey('settings-font-preview'),
+          width: double.infinity,
+          height: 76,
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            border: Border.all(color: colors.border),
+          ),
+          child: CustomPaint(
+            painter: _MusicFontSamplePainter(
+              style: activeStyle,
+              noteColor: colors.text,
+              accentColor: colors.primary,
+              lineColor: colors.textMuted,
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -875,4 +974,180 @@ class _StudioSettingsDialogState extends State<_StudioSettingsDialog> {
       ],
     ),
   );
+}
+
+class _MusicFontSamplePainter extends CustomPainter {
+  const _MusicFontSamplePainter({
+    required this.style,
+    required this.noteColor,
+    required this.accentColor,
+    required this.lineColor,
+  });
+
+  final NotationStyle style;
+  final Color noteColor;
+  final Color accentColor;
+  final Color lineColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    const ss = 9.0;
+    final staffHeight = ss * 4.0;
+    final topY = (size.height - staffHeight) / 2.0 + 3.0;
+    final bottomY = topY + staffHeight;
+    final leftX = 16.0;
+    final rightX = math.max(leftX + 60.0, size.width - 16.0);
+
+    final linePaint = Paint()
+      ..color = lineColor.withValues(alpha: 0.58)
+      ..strokeWidth = 1.05;
+    for (var i = 0; i < 5; i++) {
+      final y = topY + i * ss;
+      canvas.drawLine(Offset(leftX, y), Offset(rightX, y), linePaint);
+    }
+    final barPaint = Paint()
+      ..color = lineColor.withValues(alpha: 0.68)
+      ..strokeWidth = 1.15;
+    canvas.drawLine(Offset(leftX, topY), Offset(leftX, bottomY), barPaint);
+    canvas.drawLine(Offset(rightX, topY), Offset(rightX, bottomY), barPaint);
+
+    final labelFamily = style.labelFontFamily;
+    final barLabel = TextPainter(
+      text: TextSpan(
+        text: '1',
+        style: TextStyle(
+          fontFamily: labelFamily ?? 'Arial',
+          package: labelFamily != null ? GlyphProvider.packageName : null,
+          fontSize: labelFamily != null ? 11.5 : 10.0,
+          color: noteColor.withValues(alpha: 0.55),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    barLabel.paint(canvas, Offset(leftX + 2, math.max(2.0, topY - 14.0)));
+    barLabel.dispose();
+
+    var cursorX = leftX + ss * 0.5;
+    // Treble clef on G4 (topY + 3 * ss)
+    final clefSize = GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.trebleClef,
+      ss,
+      Offset(cursorX, topY + 3.0 * ss),
+      color: noteColor,
+      style: style,
+    );
+    cursorX += clefSize.width + ss * 0.75;
+
+    // F# key accidental on top line (topY)
+    final sharpSize = GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.sharp,
+      ss,
+      Offset(cursorX, topY),
+      color: noteColor,
+      style: style,
+    );
+    cursorX += sharpSize.width + ss * 0.85;
+
+    // Common time on middle line (topY + 2 * ss)
+    final tsSize = GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.timeSigCommon,
+      ss,
+      Offset(cursorX, topY + 2.0 * ss),
+      color: noteColor,
+      style: style,
+    );
+    cursorX += tsSize.width + ss * 1.4;
+
+    final span = math.max(80.0, rightX - cursorX - ss * 1.6);
+    final headHalfW = (style.noteheadWidthSpaces * ss) / 2.0;
+    final stemPaint = Paint()
+      ..color = noteColor
+      ..strokeWidth = 1.15;
+    final accentStemPaint = Paint()
+      ..color = accentColor
+      ..strokeWidth = 1.15;
+
+    // 1. Quarter note G4 (accented)
+    final n1x = cursorX + span * 0.12;
+    final n1y = topY + 3.0 * ss;
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.noteheadBlack,
+      ss,
+      Offset(n1x, n1y),
+      color: accentColor,
+      centerHorizontally: true,
+      style: style,
+    );
+    canvas.drawLine(
+      Offset(n1x + headHalfW - 0.55, n1y - ss * 0.16),
+      Offset(n1x + headHalfW - 0.55, n1y - ss * 3.1),
+      accentStemPaint,
+    );
+
+    // 2. Eighth note B4 with stem down + flag
+    final n2x = cursorX + span * 0.40;
+    final n2y = topY + 2.0 * ss;
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.noteheadBlack,
+      ss,
+      Offset(n2x, n2y),
+      color: noteColor,
+      centerHorizontally: true,
+      style: style,
+    );
+    final stem2X = n2x - headHalfW + 0.55;
+    final tip2Y = n2y + ss * 3.0;
+    canvas.drawLine(Offset(stem2X, n2y + ss * 0.16), Offset(stem2X, tip2Y), stemPaint);
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.flag8thDown,
+      ss,
+      Offset(stem2X - 0.55, tip2Y),
+      color: noteColor,
+      style: style,
+    );
+
+    // 3. Half note D5
+    final n3x = cursorX + span * 0.68;
+    final n3y = topY + 1.0 * ss;
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.noteheadHalf,
+      ss,
+      Offset(n3x, n3y),
+      color: noteColor,
+      centerHorizontally: true,
+      style: style,
+    );
+    canvas.drawLine(
+      Offset(n3x - headHalfW + 0.55, n3y + ss * 0.16),
+      Offset(n3x - headHalfW + 0.55, n3y + ss * 3.0),
+      stemPaint,
+    );
+
+    // 4. Quarter rest
+    final r4x = cursorX + span * 0.92;
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      GlyphProvider.quarterRest,
+      ss,
+      Offset(r4x, topY + 2.0 * ss),
+      color: noteColor,
+      centerHorizontally: true,
+      style: style,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MusicFontSamplePainter oldDelegate) =>
+      oldDelegate.style != style ||
+      oldDelegate.noteColor != noteColor ||
+      oldDelegate.accentColor != accentColor ||
+      oldDelegate.lineColor != lineColor;
 }

@@ -36,6 +36,12 @@ void main() {
           ),
         ))
         .load();
+    await (FontLoader('packages/flutter_music_notation/Leland')..addFont(
+          rootBundle.load(
+            'packages/flutter_music_notation/assets/fonts/Leland.otf',
+          ),
+        ))
+        .load();
   });
   for (final size in [
     const Size(800, 600),

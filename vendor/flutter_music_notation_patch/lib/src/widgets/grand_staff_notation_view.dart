@@ -12,6 +12,7 @@ import '../models/note.dart';
 import '../rendering/barline_renderer.dart';
 import '../rendering/accidental_state.dart';
 import '../rendering/clef_renderer.dart';
+import '../rendering/glyph_provider.dart';
 import '../rendering/key_signature_renderer.dart';
 import '../rendering/note_renderer.dart';
 import '../rendering/stem_renderer.dart';
@@ -137,6 +138,9 @@ class _GrandStaffNotationViewState extends State<GrandStaffNotationView> {
   @override
   Widget build(BuildContext context) {
     final config = widget.config;
+    if (config.notationStyle != null) {
+      GlyphProvider.setNotationStyle(config.notationStyle!);
+    }
     final trebleMeasures = widget.trebleMeasures;
     final bassMeasures = widget.bassMeasures;
     final configuredViewportWidth = config.width == null
@@ -673,6 +677,9 @@ class _GrandStaffPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (trebleMeasures.isEmpty) return;
+    if (config.notationStyle != null) {
+      GlyphProvider.setNotationStyle(config.notationStyle!);
+    }
 
     final bassActiveColor = activeBassNoteColor ?? config.activeNoteColor;
     final noteRenderer = NoteRenderer(
@@ -890,13 +897,15 @@ class _GrandStaffPainter extends CustomPainter {
         continue;
       }
       if (index < measureLabels.length && measureLabels[index].isNotEmpty) {
+        final labelFamily = GlyphProvider.currentStyle.labelFontFamily;
         final label = TextPainter(
           text: TextSpan(
             text: measureLabels[index],
             style: TextStyle(
-              fontFamily: 'Arial',
-              fontSize: 11,
-              color: config.noteColor.withValues(alpha: 0.48),
+              fontFamily: labelFamily ?? 'Arial',
+              package: labelFamily != null ? GlyphProvider.packageName : null,
+              fontSize: labelFamily != null ? 12.5 : 11,
+              color: config.noteColor.withValues(alpha: 0.56),
             ),
           ),
           textDirection: TextDirection.ltr,
@@ -1563,6 +1572,9 @@ class _StickyClefOverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (config.notationStyle != null) {
+      GlyphProvider.setNotationStyle(config.notationStyle!);
+    }
     final noteRenderer = NoteRenderer(
       staffSpaceSize: config.staffSpaceSize,
       color: config.noteColor,

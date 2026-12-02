@@ -1,0 +1,6 @@
+Symbola — Unicode Fonts for Ancient Scripts (UFAS) by George Douros.
+https://dn-works.com/ufas/
+
+In lieu of a licence: fonts and documents in the Unicode Fonts for Ancient
+Scripts (UFAS) collection by George Douros are free for any use; they may be
+opened, edited, modified, regenerated, posted, packaged and redistributed.

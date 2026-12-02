@@ -1,8 +1,10 @@
 // lib/src/rendering/staff_renderer.dart
 
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../geometry/staff_position.dart';
 import '../geometry/staff_units.dart';
+import 'glyph_provider.dart';
 
 /// Renders a musical staff (5 horizontal lines)
 class StaffRenderer {
@@ -23,7 +25,10 @@ class StaffRenderer {
   void paint(Canvas canvas, Offset topLeft, double width) {
     final paint = Paint()
       ..color = lineColor
-      ..strokeWidth = StaffUnits.staffLineThickness.toPixels(staffSpaceSize)
+      ..strokeWidth = math.max(
+        1.05,
+        StaffUnits.staffLineThickness.toPixels(staffSpaceSize),
+      )
       ..style = PaintingStyle.stroke;
 
     for (int i = 0; i < lineCount; i++) {
@@ -51,15 +56,22 @@ class StaffRenderer {
 
     final paint = Paint()
       ..color = lineColor
-      ..strokeWidth = StaffUnits.ledgerLineThickness.toPixels(staffSpaceSize)
+      ..strokeWidth = math.max(
+        1.25,
+        StaffUnits.ledgerLineThickness.toPixels(staffSpaceSize),
+      )
       ..style = PaintingStyle.stroke;
 
-    final noteheadWidth = StaffUnits.noteheadWidth.toPixels(staffSpaceSize);
+    final noteheadWidth =
+        GlyphProvider.activeNoteheadWidthSpaces * staffSpaceSize;
     final extension = StaffUnits.ledgerLineExtension.toPixels(staffSpaceSize);
     final lineWidth = noteheadWidth + (2 * extension);
 
     for (final ledgerPos in ledgerPositions) {
-      final y = positionToY(StaffPosition(ledgerPos.toDouble())) + noteCenter.dy - positionToY(position);
+      final y =
+          positionToY(StaffPosition(ledgerPos.toDouble())) +
+          noteCenter.dy -
+          positionToY(position);
       canvas.drawLine(
         Offset(noteCenter.dx - lineWidth / 2, y),
         Offset(noteCenter.dx + lineWidth / 2, y),

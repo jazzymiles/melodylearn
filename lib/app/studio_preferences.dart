@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_music_notation/flutter_music_notation.dart'
+    show GlyphProvider, MusicFontFamily, NotationStyle;
 
 enum ScoreViewMode { off, singleLine, sheet }
 
 /// Display choices live for the lifetime of the studio, including open dialogs.
 class StudioPreferences extends ChangeNotifier {
+  StudioPreferences({NotationStyle initialNotationStyle = NotationStyle.leland})
+    : _notationStyle = initialNotationStyle {
+    _preferredVariantByFamily[_notationStyle.family] = _notationStyle;
+  }
+
   ThemeMode _themeMode = ThemeMode.system;
   bool _focusMode = false;
   bool _keyboardVisible = true;
   bool _pianoRollVisible = false;
   ScoreViewMode _scoreViewMode = ScoreViewMode.singleLine;
+  NotationStyle _notationStyle;
+  final Map<MusicFontFamily, NotationStyle> _preferredVariantByFamily = {};
 
   ThemeMode get themeMode => _themeMode;
   bool get focusMode => _focusMode;
   bool get keyboardVisible => _keyboardVisible;
   bool get pianoRollVisible => _pianoRollVisible;
   ScoreViewMode get scoreViewMode => _scoreViewMode;
+  NotationStyle get notationStyle => _notationStyle;
+  MusicFontFamily get musicFontFamily => _notationStyle.family;
   bool get singleLineScore => _scoreViewMode == ScoreViewMode.singleLine;
   bool get sheetView => _scoreViewMode == ScoreViewMode.sheet;
   bool get scoreVisible => _scoreViewMode != ScoreViewMode.off;
@@ -35,6 +46,19 @@ class StudioPreferences extends ChangeNotifier {
     if (_keyboardVisible == value) return;
     _keyboardVisible = value;
     notifyListeners();
+  }
+
+  void setNotationStyle(NotationStyle value) {
+    _preferredVariantByFamily[value.family] = value;
+    if (_notationStyle == value) return;
+    _notationStyle = value;
+    GlyphProvider.setNotationStyle(value);
+    notifyListeners();
+  }
+
+  void setMusicFontFamily(MusicFontFamily family) {
+    final target = _preferredVariantByFamily[family] ?? family.defaultVariant;
+    setNotationStyle(target);
   }
 
   void setPianoRollVisible(bool value) {
@@ -95,23 +119,29 @@ class StudioPreferences extends ChangeNotifier {
     bool pianoRollVisible = false,
     bool sheetView = false,
     ScoreViewMode? scoreViewMode,
+    NotationStyle? notationStyle,
   }) {
     final resolvedMode =
         scoreViewMode ??
         (sheetView ? ScoreViewMode.sheet : ScoreViewMode.singleLine);
     final resolvedRoll =
         resolvedMode == ScoreViewMode.sheet ? false : pianoRollVisible;
+    final resolvedFont = notationStyle ?? _notationStyle;
+    _preferredVariantByFamily[resolvedFont.family] = resolvedFont;
+    GlyphProvider.setNotationStyle(resolvedFont);
     final changed =
         _themeMode != themeMode ||
         _focusMode != focusMode ||
         _keyboardVisible != keyboardVisible ||
         _pianoRollVisible != resolvedRoll ||
-        _scoreViewMode != resolvedMode;
+        _scoreViewMode != resolvedMode ||
+        _notationStyle != resolvedFont;
     _themeMode = themeMode;
     _focusMode = focusMode;
     _keyboardVisible = keyboardVisible;
     _pianoRollVisible = resolvedRoll;
     _scoreViewMode = resolvedMode;
+    _notationStyle = resolvedFont;
     if (changed) notifyListeners();
   }
 }
@@ -128,4 +158,7 @@ class StudioScope extends InheritedNotifier<StudioPreferences> {
     assert(scope != null, 'StudioScope must wrap the studio.');
     return scope!.notifier!;
   }
+
+  static StudioPreferences? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<StudioScope>()?.notifier;
 }

@@ -1,18 +1,18 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_music_notation/flutter_music_notation.dart'
+    show GlyphProvider, NotationStyle;
 import '../../app/design_tokens.dart';
 import 'sight_reading_models.dart';
 
 abstract final class _SmuflGlyphs {
-  static const fontFamily = 'Bravura';
-  static const fontPackage = 'flutter_music_notation';
-  static const trebleClef = '\uE050';
-  static const bassClef = '\uE062';
-  static const cClef = '\uE05C';
-  static const sharp = '\uE262';
-  static const flat = '\uE260';
-  static const natural = '\uE261';
-  static const noteheadBlack = '\uE0A4';
+  static const trebleClef = GlyphProvider.trebleClef;
+  static const bassClef = GlyphProvider.bassClef;
+  static const cClef = GlyphProvider.altoClef;
+  static const sharp = GlyphProvider.sharp;
+  static const flat = GlyphProvider.flat;
+  static const natural = GlyphProvider.natural;
+  static const noteheadBlack = GlyphProvider.noteheadBlack;
 
   static String clef(TrainerClef clef) => switch (clef) {
     TrainerClef.treble => trebleClef,
@@ -44,6 +44,7 @@ class SightReadingStaffPainter extends CustomPainter {
     this.secondaryPitch,
     this.secondaryNoteColor,
     this.secondaryIsError = false,
+    this.notationStyle,
   });
 
   final TrainerClef clef;
@@ -60,8 +61,10 @@ class SightReadingStaffPainter extends CustomPainter {
   final TrainerPitch? secondaryPitch;
   final Color? secondaryNoteColor;
   final bool secondaryIsError;
+  final NotationStyle? notationStyle;
 
-  static const _headWidth = 1.18;
+  double get _headWidth =>
+      (notationStyle ?? GlyphProvider.currentStyle).noteheadWidthSpaces;
   static const _stemLength = 3.35;
   static const _stemAnchor = 0.168;
   // Flat signs rise furthest above a note; sharps and naturals reach lowest.
@@ -101,8 +104,8 @@ class SightReadingStaffPainter extends CustomPainter {
     final rightX = size.width - horizontalPadding;
 
     final staffPaint = Paint()
-      ..color = lineColor.withValues(alpha: 0.44)
-      ..strokeWidth = 1.0
+      ..color = lineColor.withValues(alpha: 0.56)
+      ..strokeWidth = 1.1
       ..strokeCap = StrokeCap.butt;
 
     for (var pos = 0; pos <= 8; pos += 2) {
@@ -296,8 +299,8 @@ class SightReadingStaffPainter extends CustomPainter {
     final rightX = size.width - horizontalPadding;
 
     final staffPaint = Paint()
-      ..color = lineColor.withValues(alpha: 0.44)
-      ..strokeWidth = 1.0;
+      ..color = lineColor.withValues(alpha: 0.56)
+      ..strokeWidth = 1.1;
     for (var pos = 0; pos <= 8; pos += 2) {
       final ty = _yForPosition(pos, trebleBottomY, lineGap);
       final by = _yForPosition(pos, bassBottomY, lineGap);
@@ -701,23 +704,17 @@ class SightReadingStaffPainter extends CustomPainter {
     required double lineGap,
     required Offset origin,
     required Color color,
+    bool centerHorizontally = false,
   }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: glyph,
-        style: TextStyle(
-          color: color,
-          fontSize: lineGap * 4,
-          fontFamily: _SmuflGlyphs.fontFamily,
-          package: _SmuflGlyphs.fontPackage,
-          fontWeight: FontWeight.w400,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final baseline = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-    tp.paint(canvas, Offset(origin.dx, origin.dy - baseline));
-    tp.dispose();
+    GlyphProvider.paintSmuflGlyph(
+      canvas,
+      glyph,
+      lineGap,
+      origin,
+      color: color,
+      centerHorizontally: centerHorizontally,
+      style: notationStyle,
+    );
   }
 
   double _yForPosition(int position, double bottomLineY, double lineGap) =>
@@ -738,25 +735,28 @@ class SightReadingStaffPainter extends CustomPainter {
       highlightTarget != oldDelegate.highlightTarget ||
       secondaryPitch != oldDelegate.secondaryPitch ||
       secondaryNoteColor != oldDelegate.secondaryNoteColor ||
-      secondaryIsError != oldDelegate.secondaryIsError;
+      secondaryIsError != oldDelegate.secondaryIsError ||
+      notationStyle != oldDelegate.notationStyle;
 }
 
 class SightReadingClefThumbnailPainter extends CustomPainter {
   const SightReadingClefThumbnailPainter({
     required this.clef,
     required this.color,
+    this.notationStyle,
   });
 
   final TrainerClef clef;
   final Color color;
+  final NotationStyle? notationStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
     final lineGap = math.min(9.5, size.height / 7.2);
     final bottomY = size.height / 2 + lineGap * 2;
     final linePaint = Paint()
-      ..color = color.withValues(alpha: 0.28)
-      ..strokeWidth = 0.9;
+      ..color = color.withValues(alpha: 0.34)
+      ..strokeWidth = 0.95;
     for (var pos = 0; pos <= 8; pos += 2) {
       final y = bottomY - pos * lineGap / 2;
       canvas.drawLine(
@@ -765,30 +765,23 @@ class SightReadingClefThumbnailPainter extends CustomPainter {
         linePaint,
       );
     }
-    final tp = TextPainter(
-      text: TextSpan(
-        text: _SmuflGlyphs.clef(clef),
-        style: TextStyle(
-          color: color,
-          fontSize: lineGap * 4,
-          fontFamily: _SmuflGlyphs.fontFamily,
-          package: _SmuflGlyphs.fontPackage,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final baseline = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
     final anchorY = bottomY - clef.glyphAnchorPosition * lineGap / 2;
-    tp.paint(
+    GlyphProvider.paintSmuflGlyph(
       canvas,
-      Offset((size.width - tp.width) / 2, anchorY - baseline),
+      _SmuflGlyphs.clef(clef),
+      lineGap,
+      Offset(size.width / 2, anchorY),
+      color: color,
+      centerHorizontally: true,
+      style: notationStyle,
     );
-    tp.dispose();
   }
 
   @override
   bool shouldRepaint(covariant SightReadingClefThumbnailPainter oldDelegate) =>
-      oldDelegate.clef != clef || oldDelegate.color != color;
+      oldDelegate.clef != clef ||
+      oldDelegate.color != color ||
+      oldDelegate.notationStyle != notationStyle;
 }
 
 class MiniScaleKeyboard extends StatelessWidget {

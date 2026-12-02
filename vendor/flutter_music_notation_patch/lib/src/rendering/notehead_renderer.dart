@@ -54,10 +54,11 @@ class NoteheadRenderer {
   }
 
   Rect getBounds(Offset center, {DurationType type = DurationType.quarter}) {
-    final width = (isWholeFamily(type)
-            ? StaffUnits.wholeNoteheadWidth
-            : StaffUnits.noteheadWidth)
-        .toPixels(staffSpaceSize);
+    final width =
+        (isWholeFamily(type)
+            ? GlyphProvider.activeWholeNoteheadWidthSpaces
+            : GlyphProvider.activeNoteheadWidthSpaces) *
+        staffSpaceSize;
     final height = StaffUnits.noteheadHeight.toPixels(staffSpaceSize);
     return Rect.fromCenter(center: center, width: width, height: height);
   }

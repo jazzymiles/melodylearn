@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import '../geometry/staff_position.dart';
 import '../geometry/staff_units.dart';
+import 'glyph_provider.dart';
 
 /// Direction of a note stem.
 enum StemDirection {
@@ -24,13 +25,13 @@ class StemRenderer {
   });
 
   double get effectiveThickness =>
-      StaffUnits.stemThickness.toPixels(staffSpaceSize).clamp(0.95, 1.45);
+      StaffUnits.stemThickness.toPixels(staffSpaceSize).clamp(1.05, 1.55);
 
   /// Horizontal X center of a stem attached to a notehead centered at [noteX].
   double stemXForNote(double noteX, StemDirection direction) {
     if (direction == StemDirection.none) return noteX;
     final halfHeadWidth =
-        StaffUnits.noteheadWidth.toPixels(staffSpaceSize) / 2.0;
+        (GlyphProvider.activeNoteheadWidthSpaces * staffSpaceSize) / 2.0;
     final halfStem = effectiveThickness / 2.0;
     return direction == StemDirection.up
         ? noteX + halfHeadWidth - halfStem

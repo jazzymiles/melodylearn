@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_music_notation/flutter_music_notation.dart'
+    show NotationStyle;
 import '../app/studio_preferences.dart';
 import '../features/trainer/sight_reading_models.dart';
 import '../models/piece.dart';
@@ -323,6 +325,7 @@ class StudioSnapshot {
     this.pianoRollVisible = false,
     this.sheetView = false,
     this.scoreViewMode = ScoreViewMode.singleLine,
+    this.notationStyle = NotationStyle.leland,
     this.workspace = StudioWorkspace.scores,
     this.soundfontEnabled = true,
     this.accompanimentEnabled = true,
@@ -355,6 +358,7 @@ class StudioSnapshot {
   final bool pianoRollVisible;
   final bool sheetView;
   final ScoreViewMode scoreViewMode;
+  final NotationStyle notationStyle;
   final StudioWorkspace workspace;
   final bool soundfontEnabled;
   final bool accompanimentEnabled;
@@ -388,6 +392,7 @@ class StudioSnapshot {
     'pianoRollVisible': pianoRollVisible,
     'sheetView': sheetView,
     'scoreViewMode': scoreViewMode.name,
+    'notationStyle': notationStyle.name,
     'workspace': workspace.name,
     'soundfontEnabled': soundfontEnabled,
     'accompanimentEnabled': accompanimentEnabled,
@@ -463,6 +468,10 @@ class StudioSnapshot {
     final resolvedViewMode =
         parsedViewMode ??
         (legacySheet ? ScoreViewMode.sheet : ScoreViewMode.singleLine);
+    final rawStyle = raw['notationStyle'];
+    final parsedStyle = NotationStyle.values
+        .where((s) => s.name == rawStyle)
+        .firstOrNull;
     return StudioSnapshot(
       themeMode: theme ?? ThemeMode.system,
       focusMode: raw['focusMode'] == true,
@@ -474,6 +483,7 @@ class StudioSnapshot {
           raw['pianoRollVisible'] == true,
       sheetView: resolvedViewMode == ScoreViewMode.sheet,
       scoreViewMode: resolvedViewMode,
+      notationStyle: parsedStyle ?? NotationStyle.leland,
       workspace: workspace ?? StudioWorkspace.scores,
       soundfontEnabled: raw['soundfontEnabled'] is bool
           ? raw['soundfontEnabled'] as bool

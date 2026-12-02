@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../app/accessible_icon_button.dart';
 import '../../app/design_tokens.dart';
 import '../../app/l10n.dart';
+import '../../app/studio_preferences.dart';
 import '../../models/music_helpers.dart';
 import 'sight_reading_controller.dart';
 import 'sight_reading_models.dart';
@@ -141,6 +142,8 @@ class SightReadingStudioView extends StatelessWidget {
                                   secondaryPitch: trainer.displayedPlayedPitch,
                                   secondaryNoteColor: secondaryColor,
                                   secondaryIsError: isError,
+                                  notationStyle:
+                                      StudioScope.maybeOf(context)?.notationStyle,
                                 ),
                               ),
                             ),
